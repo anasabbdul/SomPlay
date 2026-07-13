@@ -1,0 +1,234 @@
+## Task: Build the Vertical Reel Feed (ReelShort-style)
+
+The current application looks great. Now I want you to focus only on the **Reels/Shorts** page from the bottom navigation bar.
+
+This page is the heart of the application and should feel as polished and smooth as ReelShort, TikTok, and Instagram Reels.
+
+### Overall Experience
+
+Create a full-screen, immersive vertical video feed where users can continuously swipe up and down between episodes.
+
+The experience should be extremely smooth with no noticeable lag or loading delays.
+
+Videos should preload before the user reaches them to ensure instant playback.
+
+---
+
+## Feed Layout
+
+Each video occupies 100% of the screen.
+
+Display only one episode at a time.
+
+The user should:
+
+* Swipe up for the next episode.
+* Swipe down for the previous episode.
+* Have smooth, physics-based transitions.
+* Experience seamless playback while scrolling.
+
+The next and previous videos should already be buffered.
+
+---
+
+## Video Player
+
+Each episode should:
+
+* Autoplay immediately.
+* Start muted only if required by platform guidelines.
+* Loop the preview if it's a trailer.
+* Resume from the previous watch position when returning.
+* Automatically move to the next episode if autoplay is enabled.
+
+Support:
+
+* HLS adaptive streaming.
+* Full HD quality.
+* Automatic quality adjustment.
+* Instant loading.
+* Background buffering.
+* Error recovery.
+
+---
+
+## Overlay UI
+
+Keep the video fully visible.
+
+Use a subtle dark gradient at the top and bottom for readability.
+
+### Top Area
+
+Display:
+
+* Drama title.
+* Episode number (e.g., Episode 8 of 52).
+* Genre tag.
+* Premium badge if applicable.
+* Progress indicator.
+
+---
+
+### Right Action Bar
+
+Create a floating action bar similar to TikTok.
+
+Include:
+
+❤️ Like
+
+💬 Comments
+
+🔖 Save
+
+📤 Share
+
+⬇ Download
+
+🎬 Episode List
+
+Each button should include an animated icon and a count where appropriate.
+
+---
+
+### Bottom Area
+
+Display:
+
+Drama title
+
+Short description
+
+Hashtags
+
+Creator/Studio name
+
+"Continue Watching" indicator
+
+"Next Episode" hint
+
+---
+
+## Gestures
+
+Support:
+
+Single tap → Pause/Play
+
+Double tap → Like animation
+
+Long press → Playback speed (2x while holding)
+
+Swipe left → Open episode list
+
+Swipe right → Return to previous screen (optional)
+
+Vertical swipe → Change episode
+
+Pinch → Optional zoom
+
+---
+
+## Comments
+
+When tapping comments:
+
+Open a bottom sheet with:
+
+* Comments
+* Replies
+* Likes
+* Emoji reactions
+* Add comment field
+* Sort by New, Top, or Most Liked
+
+Do not interrupt video playback.
+
+---
+
+## Episode Drawer
+
+When tapping Episode List:
+
+Open a side or bottom drawer.
+
+Display:
+
+* Episode thumbnails
+* Episode number
+* Locked/Unlocked status
+* Watch progress
+* Duration
+* Premium label
+
+Allow jumping instantly to any episode.
+
+---
+
+## Smart Recommendations
+
+When a drama finishes:
+
+Instead of showing a blank screen:
+
+Automatically display:
+
+* Similar dramas
+* Continue watching
+* Recommended for you
+* Trending now
+
+Autoplay the next recommended drama after a short countdown.
+
+---
+
+## Performance
+
+This page must feel extremely fast.
+
+Requirements:
+
+* Preload at least the next 3 videos.
+* Cache recently watched videos.
+* Lazy-load older content.
+* Maintain 60 FPS scrolling.
+* Minimize memory usage.
+* Handle slow networks gracefully.
+
+---
+
+## Animations
+
+Include premium animations throughout:
+
+* Heart burst on like.
+* Smooth page transitions.
+* Animated progress bar.
+* Floating button interactions.
+* Loading shimmer.
+* Elegant fade-ins.
+* Spring-based scrolling.
+* Smooth bottom-sheet animations.
+
+Avoid abrupt transitions.
+
+---
+
+## Recommendation Algorithm
+
+The feed should prioritize:
+
+* Continue watching.
+* User's favorite genres.
+* Trending content.
+* Recently released episodes.
+* Personalized recommendations based on viewing history.
+
+The goal is to maximize engagement while keeping the feed relevant.
+
+---
+
+## Final Objective
+
+This screen should feel like a premium combination of **ReelShort**, **TikTok**, and **Netflix**. Every interaction should be fluid, responsive, and optimized for binge-watching. Focus on delivering a cinematic, immersive experience with high-performance scrolling, seamless video playback, elegant animations, and intuitive controls that encourage users to keep watching episode after episode.

@@ -31,6 +31,17 @@ export interface HomeSection {
   dramaIndices: number[];
 }
 
+export interface ReelData {
+  id: string;
+  drama: Drama;
+  episode: Episode;
+  likes: number;
+  comments: number;
+  shares: number;
+  hashtags: string[];
+  creator: string;
+}
+
 export const DRAMAS: Drama[] = [
   {
     id: 'drama1',
