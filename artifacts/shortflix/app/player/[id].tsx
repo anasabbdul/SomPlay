@@ -33,9 +33,11 @@ import { DRAMAS, getEpisodes } from '@/constants/data';
 import type { Drama, Episode } from '@/constants/data';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
+import { usePlaybackPrefs } from '@/hooks/usePlaybackPrefs';
 import EpisodeDrawer from '@/components/EpisodeDrawer';
-
-const LOCAL_VIDEO = require('../../assets/videos /VIDEO-2026-07-13-20-13-14.mp4');
+import VideoErrorOverlay from '@/components/VideoErrorOverlay';
+import { shareDrama } from '@/utils/share';
+import { promptEpisodeUnlock } from '@/utils/unlock';
 
 function formatCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -58,23 +60,49 @@ interface PlayerReelItemProps {
 function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpenEpisodes }: PlayerReelItemProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { isFavorite, toggleFavorite } = useApp();
+  const {
+    isFavorite,
+    toggleFavorite,
+    getProgress,
+    updateProgress,
+    canAccessEpisode,
+    isLiked: isDramaLiked,
+    toggleLike,
+    unlockEpisodeWithCoins,
+    coins,
+  } = useApp();
+  const prefs = usePlaybackPrefs(drama.id);
 
+  const liked = isDramaLiked(drama.id);
   const [isPlaying, setIsPlaying] = useState(true);
-  const [isMuted, setIsMuted] = useState(false);
-  const [likesCount, setLikesCount] = useState(Math.floor(Math.random() * 80000) + 12000);
-  const [isLiked, setIsLiked] = useState(false);
+  const [isMuted, setIsMuted] = useState(prefs.startMuted);
+  const [likesCount, setLikesCount] = useState((Math.floor(Math.random() * 80000) + 12000) + (liked ? 1 : 0));
+  const [isLiked, setIsLiked] = useState(liked);
   const [progress, setProgress] = useState(0);
+  const [hasError, setHasError] = useState(false);
 
   const heartScale = useSharedValue(0);
   const heartOpacity = useSharedValue(0);
   const playPauseScale = useSharedValue(1);
   const playPauseOpacity = useSharedValue(0);
   const lastTap = useRef(0);
+  const didSeek = useRef(false);
+  const progressRef = useRef(0);
+  const lockPrompted = useRef(false);
 
   const saved = isFavorite(drama.id);
+  const unlocked = canAccessEpisode(episode.isLocked, episode.id);
+  const videoSource = prefs.videoSource;
 
-  const player = useVideoPlayer(LOCAL_VIDEO, (playerInstance) => {
+  useEffect(() => {
+    setIsLiked(liked);
+  }, [liked]);
+
+  useEffect(() => {
+    setIsMuted(prefs.startMuted);
+  }, [prefs.startMuted, episode.id]);
+
+  const player = useVideoPlayer(videoSource, (playerInstance) => {
     playerInstance.loop = true;
     playerInstance.muted = isMuted;
     playerInstance.play();
@@ -84,8 +112,44 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
     player.muted = isMuted;
   }, [isMuted, player]);
 
+  useEffect(() => {
+    const sub = player.addListener('statusChange', ({ status, error }) => {
+      if (status === 'error' || error) setHasError(true);
+      else if (status === 'readyToPlay') setHasError(false);
+    });
+    return () => sub.remove();
+  }, [player]);
+
+  // Block locked episodes for non-premium users (offer coin unlock)
+  useEffect(() => {
+    if (unlocked) {
+      lockPrompted.current = false;
+      return;
+    }
+    if (isActive && !unlocked && !lockPrompted.current) {
+      lockPrompted.current = true;
+      player.pause();
+      setIsPlaying(false);
+      promptEpisodeUnlock({
+        episodeId: episode.id,
+        isLocked: episode.isLocked,
+        title: `EP ${episode.episodeNumber} locked`,
+        coins,
+        unlockEpisodeWithCoins,
+        onUnlocked: () => {
+          setIsPlaying(true);
+          player.play();
+        },
+      });
+    }
+  }, [isActive, unlocked, player, episode.id, episode.isLocked, episode.episodeNumber, coins, unlockEpisodeWithCoins]);
+
   // Pause / Play based on viewable status
   useEffect(() => {
+    if (!unlocked || hasError) {
+      player.pause();
+      return;
+    }
     if (isActive) {
       if (isPlaying) {
         player.play();
@@ -95,7 +159,37 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
     } else {
       player.pause();
     }
-  }, [isActive, isPlaying, player]);
+  }, [isActive, isPlaying, player, unlocked, hasError]);
+
+  // Resume mid-episode once when this item becomes active
+  useEffect(() => {
+    if (!isActive || !unlocked) {
+      didSeek.current = false;
+      return;
+    }
+    const savedProgress = getProgress(drama.id);
+    if (
+      !savedProgress ||
+      savedProgress.episodeNumber !== episode.episodeNumber ||
+      savedProgress.progress < 0.02 ||
+      savedProgress.progress > 0.95
+    ) {
+      return;
+    }
+
+    const trySeek = () => {
+      if (didSeek.current) return;
+      const dur = player.duration;
+      if (dur > 0) {
+        player.currentTime = savedProgress.progress * dur;
+        didSeek.current = true;
+      }
+    };
+
+    trySeek();
+    const sub = player.addListener('statusChange', trySeek);
+    return () => sub.remove();
+  }, [isActive, unlocked, drama.id, episode.episodeNumber, getProgress, player]);
 
   // Explicit Play To End Loop Listener
   useEffect(() => {
@@ -103,29 +197,46 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
       player.currentTime = 0;
       player.play();
       setProgress(0);
+      progressRef.current = 0;
+      updateProgress(drama.id, episode.episodeNumber, 0.99);
     });
     return () => {
       endSubscription.remove();
     };
-  }, [player]);
+  }, [player, drama.id, episode.episodeNumber, updateProgress]);
 
-  // Robust Interval Progress Poller
+  // Robust Interval Progress Poller + persistence
   useEffect(() => {
-    let intervalId: any;
-    if (isActive && isPlaying) {
+    let intervalId: ReturnType<typeof setInterval> | undefined;
+    if (isActive && isPlaying && unlocked) {
       intervalId = setInterval(() => {
         const dur = player.duration;
         if (dur > 0) {
-          setProgress(player.currentTime / dur);
+          const ratio = player.currentTime / dur;
+          setProgress(ratio);
+          progressRef.current = ratio;
         }
       }, 250);
     }
     return () => {
-      if (intervalId) {
-        clearInterval(intervalId);
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [isActive, isPlaying, player, unlocked]);
+
+  useEffect(() => {
+    if (!isActive || !unlocked) return;
+    const saveId = setInterval(() => {
+      if (progressRef.current > 0.01) {
+        updateProgress(drama.id, episode.episodeNumber, progressRef.current);
+      }
+    }, 2000);
+    return () => {
+      clearInterval(saveId);
+      if (progressRef.current > 0.01) {
+        updateProgress(drama.id, episode.episodeNumber, progressRef.current);
       }
     };
-  }, [isActive, isPlaying, player]);
+  }, [isActive, unlocked, drama.id, episode.episodeNumber, updateProgress]);
 
   const heartStyle = useAnimatedStyle(() => ({
     transform: [{ scale: heartScale.value }],
@@ -138,6 +249,7 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
 
   const triggerLike = useCallback(() => {
     if (!isLiked) {
+      toggleLike(drama.id);
       setIsLiked(true);
       setLikesCount((n) => n + 1);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -151,7 +263,7 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
       withTiming(1, { duration: 100 }),
       withDelay(500, withTiming(0, { duration: 300 })),
     );
-  }, [isLiked]);
+  }, [isLiked, drama.id, toggleLike]);
 
   const handleTap = useCallback(() => {
     const now = Date.now();
@@ -182,24 +294,23 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
 
   const handleLikePress = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (isLiked) {
-      setIsLiked(false);
-      setLikesCount((n) => n - 1);
-    } else {
-      setIsLiked(true);
-      setLikesCount((n) => n + 1);
-    }
-  }, [isLiked]);
+    const nowLiked = toggleLike(drama.id);
+    setIsLiked(nowLiked);
+    setLikesCount((n) => (nowLiked ? n + 1 : Math.max(0, n - 1)));
+  }, [drama.id, toggleLike]);
 
   const handleSave = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     toggleFavorite(drama.id);
   }, [drama.id, toggleFavorite]);
 
-  const handleShare = useCallback(() => {
+  const handleShare = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    Alert.alert('Share Link', `Direct streaming link to "${drama.title}" has been copied to your clipboard!`);
-  }, [drama.title]);
+    const shared = await shareDrama(drama.title, drama.id);
+    if (!shared) {
+      Alert.alert('Share', `Link ready: https://somplay.app/drama/${drama.id}`);
+    }
+  }, [drama.id, drama.title]);
 
   const topPad = Platform.OS === 'web' ? insets.top : insets.top + 4;
   const bottomPad = Platform.OS === 'web' ? insets.bottom : insets.bottom + 8;
@@ -221,6 +332,19 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
           style={StyleSheet.absoluteFill}
           pointerEvents="none"
         />
+
+        {hasError && (
+          <VideoErrorOverlay
+            onRetry={() => {
+              setHasError(false);
+              try {
+                player.currentTime = 0;
+                player.play();
+              } catch {}
+              setIsPlaying(true);
+            }}
+          />
+        )}
 
         {/* Exit Chevron Button at Top Left (Only when paused) */}
         {!isPlaying && (
@@ -421,6 +545,7 @@ export default function PlayerScreen() {
     <View style={styles.container}>
       <FlatList
         ref={flatListRef}
+        style={styles.list}
         data={episodes}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
@@ -480,7 +605,14 @@ function ActionButton({ onPress, icon, label, active, activeColor }: ActionButto
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    width: '100%',
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+  },
+  list: {
+    flex: 1,
+    width: '100%',
+    backgroundColor: '#000000',
   },
   itemContainer: {
     width: '100%',

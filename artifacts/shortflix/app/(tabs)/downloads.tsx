@@ -1,10 +1,12 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   FlatList,
   Platform,
+  RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -15,11 +17,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DRAMAS, getEpisodes } from '@/constants/data';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
+import { useI18n } from '@/hooks/useI18n';
 
 export default function DownloadsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { downloaded, toggleDownload } = useApp();
+  const { t } = useI18n();
+  const { downloaded, toggleDownload, user } = useApp();
+  const [refreshing, setRefreshing] = useState(false);
 
   const topPad = Platform.OS === 'web' ? 67 + insets.top : insets.top + 12;
 
@@ -29,34 +34,71 @@ export default function DownloadsScreen() {
       .map((ep) => ({ ...ep, drama })),
   );
 
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setTimeout(() => setRefreshing(false), 600);
+  }, []);
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { paddingTop: topPad }]}>
-        <Text style={[styles.headerTitle, { color: colors.foreground }]}>Downloads</Text>
+        <Text style={[styles.headerTitle, { color: colors.foreground }]}>{t('downloads')}</Text>
         {downloadedEpisodes.length > 0 && (
           <Text style={[styles.headerSub, { color: colors.mutedForeground }]}>
-            {downloadedEpisodes.length} episodes
+            {downloadedEpisodes.length} episodes ready offline
           </Text>
         )}
       </View>
 
       {downloadedEpisodes.length === 0 ? (
         <View style={styles.emptyState}>
-          <Feather name="download" size={52} color={colors.border} />
-          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-            No Downloads
-          </Text>
-          <Text style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
-            Download episodes to watch offline anytime
-          </Text>
-          <TouchableOpacity
-            onPress={() => router.push('/(tabs)/')}
-            style={[styles.browseBtn, { backgroundColor: colors.primary }]}
-          >
-            <Text style={[styles.browseBtnText, { color: colors.primaryForeground }]}>
-              Browse Dramas
+          <View style={styles.emptyIconRing}>
+            <LinearGradient
+              colors={['rgba(5,255,144,0.18)', 'rgba(5,255,144,0.04)']}
+              style={styles.emptyIconInner}
+            >
+              <Feather name="download" size={30} color="#05FF90" />
+            </LinearGradient>
+          </View>
+            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+              {t('noDownloads')}
             </Text>
-          </TouchableOpacity>
+          <Text style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
+            {user?.isPremium
+              ? 'Tap the download icon on any episode to save it for offline viewing.'
+              : 'VIP members can download episodes. Upgrade to unlock offline viewing.'}
+          </Text>
+          <View style={styles.emptyActions}>
+            {!user?.isPremium && (
+              <TouchableOpacity
+                onPress={() => router.push('/subscription')}
+                style={[styles.browseBtn, { backgroundColor: '#FFB800' }]}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.browseBtnText, { color: '#000' }]}>Get VIP</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              onPress={() => router.push('/')}
+              style={[
+                styles.browseBtn,
+                {
+                  backgroundColor: user?.isPremium ? colors.primary : 'rgba(255,255,255,0.08)',
+                },
+              ]}
+              activeOpacity={0.85}
+            >
+              <Text
+                style={[
+                  styles.browseBtnText,
+                  { color: user?.isPremium ? colors.primaryForeground : '#fff' },
+                ]}
+              >
+                {t('browseDramas')}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       ) : (
         <FlatList
@@ -68,17 +110,37 @@ export default function DownloadsScreen() {
             styles.list,
             { paddingBottom: Platform.OS === 'web' ? 34 : 20 },
           ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={colors.primary}
+            />
+          }
           renderItem={({ item }) => (
             <TouchableOpacity
-              onPress={() => router.push(`/player/${item.dramaId}?episode=${item.episodeNumber}`)}
+              onPress={() =>
+                router.push(`/player/${item.dramaId}?episode=${item.episodeNumber}`)
+              }
               activeOpacity={0.8}
-              style={[styles.episodeRow, { backgroundColor: colors.card, borderColor: colors.border }]}
+              style={[
+                styles.episodeRow,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
             >
-              <View style={[styles.posterPlaceholder, { backgroundColor: item.drama.posterColors[0] }]}>
+              <View
+                style={[
+                  styles.posterPlaceholder,
+                  { backgroundColor: item.drama.posterColors[0] },
+                ]}
+              >
                 <Ionicons name="play" size={18} color="rgba(255,255,255,0.7)" />
               </View>
               <View style={styles.episodeInfo}>
-                <Text style={[styles.dramaTitle, { color: colors.foreground }]} numberOfLines={1}>
+                <Text
+                  style={[styles.dramaTitle, { color: colors.foreground }]}
+                  numberOfLines={1}
+                >
                   {item.drama.title}
                 </Text>
                 <Text style={[styles.epMeta, { color: colors.mutedForeground }]}>
@@ -129,6 +191,18 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 40,
   },
+  emptyIconRing: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    marginBottom: 4,
+  },
+  emptyIconInner: {
+    flex: 1,
+    borderRadius: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   emptyTitle: {
     fontSize: 20,
     fontFamily: 'Inter_600SemiBold',
@@ -139,11 +213,17 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
   },
-  browseBtn: {
+  emptyActions: {
     marginTop: 8,
+    gap: 10,
+    width: '100%',
+    maxWidth: 280,
+  },
+  browseBtn: {
     paddingHorizontal: 24,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 12,
+    alignItems: 'center',
   },
   browseBtnText: {
     fontSize: 15,

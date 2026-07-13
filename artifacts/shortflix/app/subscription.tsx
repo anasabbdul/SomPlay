@@ -69,14 +69,33 @@ export default function SubscriptionScreen() {
   const topPad = Platform.OS === 'web' ? 67 + insets.top : insets.top + 12;
   const bottomPad = Platform.OS === 'web' ? 34 + insets.bottom : insets.bottom;
 
+  const grantPremium = async () => {
+    if (user) {
+      await login({ ...user, isPremium: true });
+      return;
+    }
+    // Guests still unlock VIP so locked episodes actually open after subscribe.
+    await login({
+      id: 'guest-vip',
+      name: 'VIP Guest',
+      email: 'vip.guest@somplay.app',
+      isPremium: true,
+    });
+  };
+
   const handleSubscribe = async () => {
     setLoading(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     await new Promise((r) => setTimeout(r, 1000));
-    if (user) {
-      await login({ ...user, isPremium: true });
-    }
+    await grantPremium();
     setLoading(false);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    router.back();
+  };
+
+  const handleRestore = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    await grantPremium();
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     router.back();
   };
@@ -102,7 +121,7 @@ export default function SubscriptionScreen() {
           <View style={[styles.crownCircle, { backgroundColor: '#FFB800' + '22' }]}>
             <MaterialCommunityIcons name="crown" size={36} color="#FFB800" />
           </View>
-          <Text style={[styles.headline, { color: colors.foreground }]}>ShortFlix Premium</Text>
+          <Text style={[styles.headline, { color: colors.foreground }]}>SomPlay Premium</Text>
           <Text style={[styles.subline, { color: colors.mutedForeground }]}>
             Unlock unlimited short dramas
           </Text>
@@ -184,7 +203,7 @@ export default function SubscriptionScreen() {
             {loading ? 'Processing...' : `Subscribe — ${plan.price} ${plan.period}`}
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.restoreBtn}>
+        <TouchableOpacity style={styles.restoreBtn} onPress={handleRestore} activeOpacity={0.8}>
           <Text style={[styles.restoreBtnText, { color: colors.mutedForeground }]}>
             Restore Purchase
           </Text>

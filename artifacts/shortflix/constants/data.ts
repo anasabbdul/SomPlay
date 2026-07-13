@@ -14,6 +14,7 @@ export interface Drama {
   tags: string[];
   cast: string[];
   heroImageIndex?: 1 | 2 | 3;
+  posterUrl?: string;
 }
 
 export interface Episode {
@@ -34,9 +35,7 @@ export interface HomeSection {
 export interface ReelData {
   id: string;
   drama: Drama;
-  episode: Episode;
   likes: number;
-  comments: number;
   shares: number;
   hashtags: string[];
   creator: string;
@@ -59,6 +58,7 @@ export const DRAMAS: Drama[] = [
     tags: ['Office Romance', 'Billionaire', 'Secrets', 'Suspense'],
     cast: ['Elena Voss', 'Marcus Chen', 'Sophie Reeves', 'Daniel Kroft'],
     heroImageIndex: 1,
+    posterUrl: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?q=80&w=600&auto=format&fit=crop',
   },
   {
     id: 'drama2',
@@ -76,6 +76,7 @@ export const DRAMAS: Drama[] = [
     tags: ['Revenge', 'Redemption', 'Business', 'Love'],
     cast: ['Isabella Hart', 'Ethan Cross', 'Vivian Lowe', 'James Mercer'],
     heroImageIndex: 2,
+    posterUrl: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?q=80&w=600&auto=format&fit=crop',
   },
   {
     id: 'drama3',
@@ -93,10 +94,11 @@ export const DRAMAS: Drama[] = [
     tags: ['Fantasy', 'Magic', 'Soulmates', 'Epic'],
     cast: ['Luna Creed', 'Orion Black', 'Seraphina Vale', 'Caelan Stone'],
     heroImageIndex: 3,
+    posterUrl: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?q=80&w=600&auto=format&fit=crop',
   },
   {
     id: 'drama4',
-    title: "The Don's Heir",
+    title: "The Don't Heir",
     description: "Born into silence, raised by shadows. When the most feared crime family's youngest son surfaces after a decade in hiding, the underground world will never be the same.",
     genres: ['Mafia', 'Action', 'Thriller'],
     rating: 8.9,
@@ -109,6 +111,7 @@ export const DRAMAS: Drama[] = [
     posterColors: ['#0D0D0D', '#1A1010'],
     tags: ['Mafia', 'Crime', 'Family', 'Power'],
     cast: ['Nico Marra', 'Rosa Deluca', 'Viktor Salvo', 'Dante Ferro'],
+    posterUrl: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?q=80&w=600&auto=format&fit=crop',
   },
   {
     id: 'drama5',
@@ -125,6 +128,7 @@ export const DRAMAS: Drama[] = [
     posterColors: ['#1A1500', '#3D3300'],
     tags: ['Billionaire', 'Single Mom', 'Contract', 'Sweet'],
     cast: ['Claire Shen', 'Adrian Wolfe', 'Mila Park', 'Thomas Wolfe'],
+    posterUrl: 'https://images.unsplash.com/photo-1582407947304-fd86f028f716?q=80&w=600&auto=format&fit=crop',
   },
   {
     id: 'drama6',
@@ -141,6 +145,7 @@ export const DRAMAS: Drama[] = [
     posterColors: ['#0A1A0A', '#0D2A0D'],
     tags: ['Werewolf', 'Mates', 'Supernatural', 'Alpha'],
     cast: ['Zara Quinn', 'Liam Ashford', 'Bex Morin', 'Reed Ashford'],
+    posterUrl: 'https://images.unsplash.com/photo-1546182990-dffeafbe841d?q=80&w=600&auto=format&fit=crop',
   },
   {
     id: 'drama7',
@@ -157,6 +162,7 @@ export const DRAMAS: Drama[] = [
     posterColors: ['#0A1020', '#1A2040'],
     tags: ['Startup', 'Comedy', 'Rivals', 'Tech'],
     cast: ['Ava Torres', 'Noah Kim', 'Priya Mehta', 'Felix Grant'],
+    posterUrl: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?q=80&w=600&auto=format&fit=crop',
   },
   {
     id: 'drama8',
@@ -173,6 +179,7 @@ export const DRAMAS: Drama[] = [
     posterColors: ['#1A0A0A', '#2D1010'],
     tags: ['Detective', 'Revenge', 'Action', 'Crime'],
     cast: ['Sara Novak', 'Commissioner Rend', 'Victor Moss', 'Lena Cruz'],
+    posterUrl: 'https://images.unsplash.com/photo-1509248961158-e54f6934749c?q=80&w=600&auto=format&fit=crop',
   },
   {
     id: 'drama9',
@@ -189,6 +196,7 @@ export const DRAMAS: Drama[] = [
     posterColors: ['#1A0D00', '#3D2000'],
     tags: ['Historical', 'Fantasy', 'Empire', 'Gods'],
     cast: ['Mei Lin', 'Emperor Zhao', 'Lady Xin', 'General Wei'],
+    posterUrl: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?q=80&w=600&auto=format&fit=crop',
   },
   {
     id: 'drama10',
@@ -204,21 +212,56 @@ export const DRAMAS: Drama[] = [
     isPremium: false,
     posterColors: ['#1A1020', '#2A1840'],
     tags: ['Comedy', 'Mistaken Identity', 'Romance', 'Heartwarming'],
-    cast: ['Jess Cooper', 'Marco Bell', 'Dana Fox', 'Phil Reed'],
+    cast: ['Jess Cooper', 'Marco Bell', 'Dana Fox', 'Phil Reed', 'Elena Voss'],
+    posterUrl: 'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?q=80&w=600&auto=format&fit=crop',
+  },
+  {
+    id: 'drama11',
+    title: 'Night Shift Angels',
+    description: 'ER residents under crushing pressure discover a secret ward that heals the broken — but every miracle demands a personal sacrifice.',
+    genres: ['Thriller', 'Drama', 'Romance'],
+    rating: 8.6,
+    views: '5.9M',
+    episodeCount: 15,
+    releaseYear: 2025,
+    language: 'English',
+    episodeDuration: '9 min',
+    isPremium: false,
+    posterColors: ['#0A1218', '#142838'],
+    tags: ['Hospital', 'Secrets', 'Romance', 'Suspense'],
+    cast: ['Elena Voss', 'Marcus Chen', 'Priya Mehta', 'Victor Moss'],
+    posterUrl: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?q=80&w=600&auto=format&fit=crop',
+  },
+  {
+    id: 'drama12',
+    title: 'Gold Rush Hearts',
+    description: 'A treasure hunter and a museum curator race across Southeast Asia for a lost crown — and fall harder than the trapdoors they dodge.',
+    genres: ['Adventure', 'Romance', 'Comedy'],
+    rating: 8.9,
+    views: '6.3M',
+    episodeCount: 14,
+    releaseYear: 2025,
+    language: 'English',
+    episodeDuration: '10 min',
+    isPremium: true,
+    posterColors: ['#1A1200', '#3A2800'],
+    tags: ['Adventure', 'Treasure', 'Rivals', 'Comedy'],
+    cast: ['Marcus Chen', 'Sophie Reeves', 'Ava Torres', 'Daniel Kroft'],
+    posterUrl: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?q=80&w=600&auto=format&fit=crop',
   },
 ];
 
 export function getEpisodes(dramaId: string): Episode[] {
   const drama = DRAMAS.find((d) => d.id === dramaId);
   if (!drama) return [];
-  const count = Math.min(drama.episodeCount, 10);
+  const count = drama.episodeCount;
   return Array.from({ length: count }, (_, i) => ({
     id: `${dramaId}-ep${i + 1}`,
     dramaId,
     episodeNumber: i + 1,
     title: getEpisodeTitle(i + 1),
     duration: drama.episodeDuration,
-    isLocked: i >= 3 && drama.isPremium,
+    isLocked: i >= 10,
   }));
 }
 
@@ -232,16 +275,16 @@ function getEpisodeTitle(ep: number): string {
 }
 
 export const HOME_SECTIONS: HomeSection[] = [
-  { id: 'trending', title: 'Trending Today', dramaIndices: [0, 1, 2, 3, 4] },
-  { id: 'romance', title: 'Top Romance', dramaIndices: [0, 1, 4, 6, 9] },
+  { id: 'trending', title: 'Trending Today', dramaIndices: [0, 1, 2, 3, 4, 10] },
+  { id: 'romance', title: 'Top Romance', dramaIndices: [0, 1, 4, 6, 9, 11] },
   { id: 'ceo', title: 'CEO Stories', dramaIndices: [0, 4, 6] },
   { id: 'mafia', title: 'Mafia', dramaIndices: [3, 7] },
   { id: 'fantasy', title: 'Fantasy', dramaIndices: [2, 5, 8] },
-  { id: 'new', title: 'New Releases', dramaIndices: [7, 8, 9] },
-  { id: 'editors', title: "Editors' Picks", dramaIndices: [1, 2, 5] },
+  { id: 'new', title: 'New Releases', dramaIndices: [7, 8, 9, 10, 11] },
+  { id: 'editors', title: "Editors' Picks", dramaIndices: [1, 2, 5, 11] },
 ];
 
 export const CATEGORIES = [
   'All', 'Romance', 'CEO', 'Mafia', 'Fantasy',
-  'Thriller', 'Action', 'Comedy', 'Billionaire', 'Revenge', 'Werewolf',
+  'Thriller', 'Action', 'Comedy', 'Billionaire', 'Revenge', 'Werewolf', 'Adventure', 'Drama',
 ];

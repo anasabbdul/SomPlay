@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Platform,
@@ -12,22 +13,44 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DramaCard } from '@/components/DramaCard';
+import { DramaCard, HorizontalSection } from '@/components/DramaCard';
+import { SearchSkeleton } from '@/components/Skeleton';
 import { CATEGORIES, DRAMAS } from '@/constants/data';
+import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
+import { useI18n } from '@/hooks/useI18n';
 
-const TRENDING_SEARCHES = [
-  "The CEO's Secret", 'Moonbound', 'Pack Law', 'Revenge drama', 'Billionaire romance',
-];
+function parseViews(views: string): number {
+  const n = parseFloat(views);
+  if (Number.isNaN(n)) return 0;
+  if (views.toUpperCase().includes('M')) return n * 1_000_000;
+  if (views.toUpperCase().includes('K')) return n * 1_000;
+  return n;
+}
 
-const RECENT_SEARCHES_DEFAULT = ['Mafia series', 'Fantasy 2024', 'CEO romance'];
+const MOST_SEARCHED = [...DRAMAS]
+  .sort((a, b) => parseViews(b.views) - parseViews(a.views))
+  .slice(0, 8);
 
 export default function SearchScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { recentSearches, addRecentSearch, clearRecentSearches, isLoading } = useApp();
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [recentSearches] = useState(RECENT_SEARCHES_DEFAULT);
+  const [booting, setBooting] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setBooting(false), 350);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const commitSearch = (value: string) => {
+    const q = value.trim();
+    setQuery(q);
+    if (q) addRecentSearch(q);
+  };
 
   const results = useMemo(() => {
     const q = query.toLowerCase().trim();
@@ -46,10 +69,7 @@ export default function SearchScreen() {
 
   const isSearching = query.trim().length > 0 || selectedCategory !== 'All';
 
-  const topPadding =
-    Platform.OS === 'web'
-      ? 67 + insets.top
-      : insets.top;
+  const topPadding = Platform.OS === 'web' ? 67 + insets.top : insets.top;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -59,20 +79,21 @@ export default function SearchScreen() {
           { paddingTop: topPadding + 12, backgroundColor: colors.background },
         ]}
       >
-        <View style={[styles.searchBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Ionicons name="search" size={18} color={colors.mutedForeground} />
+        <View style={styles.searchBar}>
+          <Ionicons name="search" size={18} color="rgba(255,255,255,0.4)" />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search dramas, genres, cast..."
-            placeholderTextColor={colors.mutedForeground}
+            onSubmitEditing={() => commitSearch(query)}
+            placeholder={t('searchPlaceholder')}
+            placeholderTextColor="rgba(255,255,255,0.4)"
             style={[styles.searchInput, { color: colors.foreground }]}
             returnKeyType="search"
             autoCapitalize="none"
           />
           {query.length > 0 && (
             <TouchableOpacity onPress={() => setQuery('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={16} color={colors.mutedForeground} />
+              <Ionicons name="close-circle" size={16} color="rgba(255,255,255,0.4)" />
             </TouchableOpacity>
           )}
         </View>
@@ -81,40 +102,45 @@ export default function SearchScreen() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.categoryBar}
         contentContainerStyle={styles.categories}
-        style={[styles.categoryBar, { borderBottomColor: colors.border }]}
       >
-        {CATEGORIES.map((cat) => (
-          <TouchableOpacity
-            key={cat}
-            onPress={() => setSelectedCategory(cat)}
-            style={[
-              styles.categoryChip,
-              {
-                backgroundColor:
-                  selectedCategory === cat ? colors.primary : colors.card,
-                borderColor: selectedCategory === cat ? colors.primary : colors.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.categoryText,
-                {
-                  color:
-                    selectedCategory === cat ? colors.primaryForeground : colors.mutedForeground,
-                  fontFamily:
-                    selectedCategory === cat ? 'Inter_600SemiBold' : 'Inter_400Regular',
-                },
-              ]}
+        {CATEGORIES.map((cat) => {
+          const active = selectedCategory === cat;
+          return (
+            <TouchableOpacity
+              key={cat}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setSelectedCategory(cat);
+              }}
+              style={styles.categoryPill}
+              activeOpacity={0.85}
             >
-              {cat}
-            </Text>
-          </TouchableOpacity>
-        ))}
+              <Text
+                style={[
+                  styles.categoryText,
+                  active
+                    ? { color: '#fff', fontFamily: 'Inter_700Bold' }
+                    : { color: 'rgba(255,255,255,0.45)' },
+                ]}
+              >
+                {cat}
+              </Text>
+              <View
+                style={[
+                  styles.activeLine,
+                  active ? { backgroundColor: '#fff' } : { backgroundColor: 'transparent' },
+                ]}
+              />
+            </TouchableOpacity>
+          );
+        })}
       </ScrollView>
 
-      {isSearching ? (
+      {isLoading || booting ? (
+        <SearchSkeleton />
+      ) : isSearching ? (
         <FlatList
           data={results}
           keyExtractor={(item) => item.id}
@@ -127,9 +153,9 @@ export default function SearchScreen() {
           ]}
           ListEmptyComponent={
             <View style={styles.emptyState}>
-              <Ionicons name="film-outline" size={40} color={colors.mutedForeground} />
-              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-                No results for "{query}"
+              <Ionicons name="film-outline" size={40} color="rgba(255,255,255,0.3)" />
+              <Text style={[styles.emptyText, { color: 'rgba(255,255,255,0.4)' }]}>
+                No results found
               </Text>
             </View>
           }
@@ -148,39 +174,39 @@ export default function SearchScreen() {
             { paddingBottom: Platform.OS === 'web' ? 34 : 20 },
           ]}
         >
-          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
-            Recent Searches
-          </Text>
-          {recentSearches.map((s) => (
-            <TouchableOpacity
-              key={s}
-              onPress={() => setQuery(s)}
-              style={[styles.searchSuggestion, { borderBottomColor: colors.border }]}
-            >
-              <Ionicons name="time-outline" size={16} color={colors.mutedForeground} />
-              <Text style={[styles.suggestionText, { color: colors.foreground }]}>{s}</Text>
-            </TouchableOpacity>
-          ))}
-          <View style={{ height: 16 }} />
-          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
-            Trending Searches
-          </Text>
-          {TRENDING_SEARCHES.map((s, i) => (
-            <TouchableOpacity
-              key={s}
-              onPress={() => setQuery(s)}
-              style={[styles.searchSuggestion, { borderBottomColor: colors.border }]}
-            >
-              <Text style={[styles.trendingNum, { color: colors.primary }]}>{i + 1}</Text>
-              <Text style={[styles.suggestionText, { color: colors.foreground }]}>{s}</Text>
-              <Ionicons
-                name="trending-up"
-                size={14}
-                color={colors.primary}
-                style={{ marginLeft: 'auto' }}
-              />
-            </TouchableOpacity>
-          ))}
+          <View style={styles.recentBlock}>
+            <View style={styles.recentHeader}>
+              <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>
+                Recent Searches
+              </Text>
+              {recentSearches.length > 0 && (
+                <TouchableOpacity onPress={clearRecentSearches} hitSlop={8}>
+                  <Text style={[styles.clearRecent, { color: colors.mutedForeground }]}>Clear</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {recentSearches.length === 0 ? (
+              <Text style={[styles.emptyRecent, { color: colors.mutedForeground }]}>
+                Searches you run will appear here
+              </Text>
+            ) : (
+              recentSearches.map((s) => (
+                <TouchableOpacity
+                  key={s}
+                  onPress={() => commitSearch(s)}
+                  style={styles.searchSuggestion}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="time-outline" size={16} color="rgba(255,255,255,0.4)" />
+                  <Text style={[styles.suggestionText, { color: colors.foreground }]}>{s}</Text>
+                </TouchableOpacity>
+              ))
+            )}
+          </View>
+
+          <View style={styles.mostSearchedBlock}>
+            <HorizontalSection title="Most Searched" dramas={MOST_SEARCHED} />
+          </View>
         </ScrollView>
       )}
     </View>
@@ -191,43 +217,53 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
     paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingBottom: 10,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    gap: 10,
   },
   searchInput: {
     flex: 1,
     fontSize: 15,
-    fontFamily: 'Inter_400Regular',
+    fontFamily: 'Inter_500Medium',
+    padding: 0,
   },
   categoryBar: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
     maxHeight: 52,
   },
   categories: {
     paddingHorizontal: 16,
-    paddingVertical: 10,
     gap: 8,
   },
-  categoryChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 20,
-    borderWidth: 1,
+  categoryPill: {
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   categoryText: {
-    fontSize: 13,
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+    letterSpacing: -0.1,
+  },
+  activeLine: {
+    height: 3,
+    width: 16,
+    borderRadius: 1.5,
+    marginTop: 6,
   },
   gridContent: {
-    padding: 12,
-    gap: 4,
+    paddingHorizontal: 12,
+    paddingTop: 16,
   },
   gridItem: {
     flex: 1,
@@ -241,33 +277,51 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
-    fontFamily: 'Inter_400Regular',
+    fontFamily: 'Inter_500Medium',
   },
   suggestionsContent: {
-    paddingHorizontal: 16,
     paddingTop: 16,
+  },
+  recentBlock: {
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
+  mostSearchedBlock: {
+    marginTop: 12,
   },
   sectionLabel: {
     fontSize: 12,
-    fontFamily: 'Inter_600SemiBold',
+    fontFamily: 'Inter_700Bold',
     letterSpacing: 0.8,
     textTransform: 'uppercase',
+    color: 'rgba(255,255,255,0.4)',
+    marginBottom: 8,
+  },
+  recentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  clearRecent: {
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
+  },
+  emptyRecent: {
+    fontSize: 13,
+    fontFamily: 'Inter_400Regular',
     marginBottom: 8,
   },
   searchSuggestion: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 13,
+    paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255,255,255,0.08)',
     gap: 12,
   },
   suggestionText: {
     fontSize: 15,
     fontFamily: 'Inter_400Regular',
-  },
-  trendingNum: {
-    fontSize: 14,
-    fontFamily: 'Inter_700Bold',
-    width: 20,
   },
 });

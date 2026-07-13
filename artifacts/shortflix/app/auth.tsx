@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
+import { markWelcomePending } from '@/components/OnboardingModal';
 
 export default function AuthScreen() {
   const colors = useColors();
@@ -29,6 +30,7 @@ export default function AuthScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
   const [error, setError] = useState('');
 
   const handleSubmit = async () => {
@@ -50,9 +52,32 @@ export default function AuthScreen() {
       email: email.trim(),
       isPremium: false,
     });
+    await markWelcomePending();
     setLoading(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    router.back();
+    router.replace('/');
+  };
+
+  const handleSocialLogin = async (provider: 'google' | 'apple') => {
+    setError('');
+    setSocialLoading(provider);
+    setLoading(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    await new Promise((r) => setTimeout(r, 900));
+    const label = provider === 'google' ? 'Google' : 'Apple';
+    const handle = provider === 'google' ? 'google.fan' : 'apple.fan';
+    await login({
+      id: `${provider}-${Date.now()}`,
+      name: `${label} Viewer`,
+      email: `${handle}@somplay.app`,
+      isPremium: false,
+      avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(label)}&background=${provider === 'google' ? '4285F4' : '000000'}&color=fff`,
+    });
+    await markWelcomePending();
+    setLoading(false);
+    setSocialLoading(null);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    router.replace('/');
   };
 
   const handleGuestMode = () => {
@@ -82,7 +107,7 @@ export default function AuthScreen() {
             <View style={[styles.brandIcon, { backgroundColor: colors.primary }]}>
               <Text style={styles.brandLetter}>S</Text>
             </View>
-            <Text style={[styles.brandName, { color: colors.foreground }]}>ShortFlix</Text>
+            <Text style={[styles.brandName, { color: colors.foreground }]}>SomPlay</Text>
           </View>
 
           <Text style={[styles.headline, { color: colors.foreground }]}>
@@ -195,23 +220,25 @@ export default function AuthScreen() {
             <TouchableOpacity
               style={[styles.socialBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
               activeOpacity={0.8}
+              disabled={loading}
+              onPress={() => handleSocialLogin('google')}
             >
               <FontAwesome name="google" size={18} color="#EA4335" />
               <Text style={[styles.socialBtnText, { color: colors.foreground }]}>
-                Continue with Google
+                {socialLoading === 'google' ? 'Signing in with Google…' : 'Continue with Google'}
               </Text>
             </TouchableOpacity>
-            {Platform.OS === 'ios' && (
-              <TouchableOpacity
-                style={[styles.socialBtn, { backgroundColor: '#fff', borderColor: colors.border }]}
-                activeOpacity={0.8}
-              >
-                <FontAwesome name="apple" size={18} color="#000" />
-                <Text style={[styles.socialBtnText, { color: '#000' }]}>
-                  Continue with Apple
-                </Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity
+              style={[styles.socialBtn, { backgroundColor: '#fff', borderColor: colors.border }]}
+              activeOpacity={0.8}
+              disabled={loading}
+              onPress={() => handleSocialLogin('apple')}
+            >
+              <FontAwesome name="apple" size={18} color="#000" />
+              <Text style={[styles.socialBtnText, { color: '#000' }]}>
+                {socialLoading === 'apple' ? 'Signing in with Apple…' : 'Continue with Apple'}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           <TouchableOpacity onPress={handleGuestMode} style={styles.guestBtn}>

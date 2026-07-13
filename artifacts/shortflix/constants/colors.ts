@@ -2,9 +2,9 @@ const colors = {
   light: {
     text: "#FFFFFF",
     tint: "#FF2E55",
-    background: "#0B0B0B",
+    background: "#000000",
     foreground: "#FFFFFF",
-    card: "#181818",
+    card: "#121212",
     cardForeground: "#FFFFFF",
     primary: "#FF2E55",
     primaryForeground: "#FFFFFF",
@@ -22,9 +22,9 @@ const colors = {
   dark: {
     text: "#FFFFFF",
     tint: "#FF2E55",
-    background: "#0B0B0B",
+    background: "#000000",
     foreground: "#FFFFFF",
-    card: "#181818",
+    card: "#121212",
     cardForeground: "#FFFFFF",
     primary: "#FF2E55",
     primaryForeground: "#FFFFFF",

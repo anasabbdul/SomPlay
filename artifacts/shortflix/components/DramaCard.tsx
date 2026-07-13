@@ -1,9 +1,11 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import React from 'react';
 import {
+  Image,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -31,7 +33,7 @@ export function DramaCard({ drama, size = 'md' }: DramaCardProps) {
   const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
   const cardW = size === 'sm' ? 110 : size === 'lg' ? 160 : 130;
-  const cardH = size === 'sm' ? 155 : size === 'lg' ? 225 : 185;
+  const cardH = size === 'sm' ? 195 : size === 'lg' ? 280 : 230;
 
   const handlePress = () => {
     scale.value = withSequence(
@@ -45,40 +47,57 @@ export function DramaCard({ drama, size = 'md' }: DramaCardProps) {
   return (
     <Animated.View style={[animStyle, { width: cardW }]}>
       <TouchableOpacity onPress={handlePress} activeOpacity={0.9}>
-        <View style={[styles.poster, { width: cardW, height: cardH, borderRadius: colors.radius }]}>
-          <LinearGradient
-            colors={[drama.posterColors[1], drama.posterColors[0]]}
-            start={{ x: 0.3, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.7)']}
-            locations={[0.5, 1]}
-            style={StyleSheet.absoluteFill}
-          />
-          {drama.isPremium && (
-            <View style={styles.premiumBadge}>
-              <Text style={styles.premiumText}>PRO</Text>
-            </View>
+        <View style={[styles.poster, { width: cardW, height: cardH, borderRadius: 0 }]}>
+          {drama.posterUrl ? (
+            <Image
+              source={{ uri: drama.posterUrl }}
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+            />
+          ) : (
+            <LinearGradient
+              colors={[drama.posterColors[1], drama.posterColors[0]]}
+              start={{ x: 0.3, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
           )}
-          <View style={styles.bottomInfo}>
-            <Text style={styles.episodeCount} numberOfLines={1}>
-              {drama.episodeCount} EP
+          <LinearGradient
+            colors={['rgba(0,0,0,0.3)', 'transparent', 'rgba(0,0,0,0.85)']}
+            locations={[0, 0.4, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+          
+          {/* Top badges row */}
+          <View style={styles.topBadgeRow}>
+            {/* Rating pill */}
+            <View style={styles.ratingBadge}>
+              <Ionicons name="star" size={8} color="#FFB800" />
+              <Text style={styles.ratingText}>{drama.rating}</Text>
+            </View>
+            
+            {drama.isPremium && (
+              <LinearGradient
+                colors={['#FFD700', '#FFA500']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.premiumBadge}
+              >
+                <MaterialCommunityIcons name="crown" size={8} color="#fff" style={{ marginRight: 2 }} />
+                <Text style={styles.premiumText}>VIP</Text>
+              </LinearGradient>
+            )}
+          </View>
+
+          {/* Bottom metadata overlay inside the poster */}
+          <View style={styles.bottomOverlay}>
+            <Text style={styles.cardTitle} numberOfLines={1}>
+              {drama.title}
+            </Text>
+            <Text style={styles.metaText} numberOfLines={1}>
+              {drama.episodeCount} EP  •  {drama.views} plays
             </Text>
           </View>
-        </View>
-        <Text style={[styles.cardTitle, { color: colors.foreground }]} numberOfLines={2}>
-          {drama.title}
-        </Text>
-        <View style={styles.ratingRow}>
-          <Ionicons name="star" size={10} color="#FFB800" />
-          <Text style={[styles.ratingText, { color: colors.mutedForeground }]}>
-            {drama.rating}
-          </Text>
-          <Text style={[styles.viewsText, { color: colors.mutedForeground }]}>
-            {' '}• {drama.views}
-          </Text>
         </View>
       </TouchableOpacity>
     </Animated.View>
@@ -119,74 +138,263 @@ export function HorizontalSection({ title, dramas, onSeeAll }: HorizontalSection
   );
 }
 
+interface ContinueItem {
+  drama: Drama;
+  episodeNumber: number;
+  progress: number;
+}
+
+export function ContinueWatchingSection({ items }: { items: ContinueItem[] }) {
+  const colors = useColors();
+
+  if (items.length === 0) return null;
+
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Continue Watching</Text>
+        <TouchableOpacity onPress={() => router.push('/(tabs)/mylist')} activeOpacity={0.7}>
+          <Text style={[styles.seeAll, { color: colors.primary }]}>My List</Text>
+        </TouchableOpacity>
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {items.map(({ drama, episodeNumber, progress }) => {
+          const pct = Math.round(progress * 100);
+          return (
+            <TouchableOpacity
+              key={drama.id}
+              style={styles.cwCard}
+              activeOpacity={0.88}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push(`/player/${drama.id}?episode=${episodeNumber}`);
+              }}
+            >
+              <View style={styles.cwPoster}>
+                {drama.posterUrl ? (
+                  <Image
+                    source={{ uri: drama.posterUrl }}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <LinearGradient
+                    colors={[drama.posterColors[1], drama.posterColors[0]]}
+                    style={StyleSheet.absoluteFill}
+                  />
+                )}
+                <LinearGradient
+                  colors={['transparent', 'rgba(0,0,0,0.85)']}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View style={styles.cwPlay}>
+                  <Ionicons name="play" size={16} color="#fff" />
+                </View>
+                <View style={styles.cwTrack}>
+                  <View style={[styles.cwFill, { width: `${Math.max(pct, 4)}%` }]} />
+                </View>
+              </View>
+              <Text style={styles.cwTitle} numberOfLines={1}>
+                {drama.title}
+              </Text>
+              <Text style={styles.cwMeta}>
+                Resume EP {episodeNumber} · {pct}%
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
+export function StartWatchingEmptyCard() {
+  return (
+    <View style={styles.emptyCwWrap}>
+      <TouchableOpacity
+        style={styles.emptyCw}
+        activeOpacity={0.9}
+        onPress={() => router.push('/(tabs)/reels')}
+      >
+        <Ionicons name="play-circle" size={28} color="#FFB800" />
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={styles.emptyCwTitle}>Start watching</Text>
+          <Text style={styles.emptyCwBody}>
+            Your continue list is empty — open Plays and pick a short drama.
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.4)" />
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   poster: {
     overflow: 'hidden',
     justifyContent: 'space-between',
-    padding: 8,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
-  premiumBadge: {
-    alignSelf: 'flex-end',
-    backgroundColor: '#FFB800',
+  topBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+  },
+  ratingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 8,
+    gap: 3,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  ratingText: {
+    color: '#FFB800',
+    fontSize: 9.5,
+    fontFamily: 'Inter_700Bold',
+  },
+  premiumBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.2)',
   },
   premiumText: {
-    color: '#000',
+    color: '#fff',
     fontSize: 9,
     fontFamily: 'Inter_700Bold',
     letterSpacing: 0.5,
   },
-  bottomInfo: {
-    alignSelf: 'flex-end',
-  },
-  episodeCount: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 10,
-    fontFamily: 'Inter_500Medium',
+  bottomOverlay: {
+    width: '100%',
+    gap: 2,
+    paddingHorizontal: 2,
+    paddingBottom: 2,
   },
   cardTitle: {
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
-    marginTop: 7,
-    lineHeight: 16,
+    color: '#fff',
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
+    textShadowColor: 'rgba(0,0,0,0.85)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 3,
-  },
-  ratingText: {
-    fontSize: 10,
-    fontFamily: 'Inter_400Regular',
-    marginLeft: 3,
-  },
-  viewsText: {
-    fontSize: 10,
-    fontFamily: 'Inter_400Regular',
+  metaText: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 9.5,
+    fontFamily: 'Inter_600SemiBold',
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
   },
   section: {
-    marginBottom: 8,
+    marginBottom: 20,
   },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontFamily: 'Inter_700Bold',
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
   },
   seeAll: {
     fontSize: 13,
-    fontFamily: 'Inter_500Medium',
+    fontFamily: 'Inter_600SemiBold',
   },
   scrollContent: {
     paddingHorizontal: 16,
-    gap: 10,
+    gap: 12,
+  },
+  cwCard: {
+    width: 128,
+    gap: 6,
+  },
+  cwPoster: {
+    width: 128,
+    height: 180,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#111',
+  },
+  cwPlay: {
+    position: 'absolute',
+    top: '42%',
+    alignSelf: 'center',
+    left: '50%',
+    marginLeft: -16,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cwTrack: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    bottom: 8,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    overflow: 'hidden',
+  },
+  cwFill: {
+    height: '100%',
+    backgroundColor: '#FF2A6D',
+    borderRadius: 2,
+  },
+  cwTitle: {
+    color: '#fff',
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  cwMeta: {
+    color: 'rgba(255,255,255,0.45)',
+    fontSize: 11,
+    fontFamily: 'Inter_500Medium',
+  },
+  emptyCwWrap: {
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
+  emptyCw: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#121212',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,184,0,0.22)',
+    padding: 14,
+  },
+  emptyCwTitle: {
+    color: '#fff',
+    fontSize: 15,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  emptyCwBody: {
+    color: 'rgba(255,255,255,0.45)',
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 16,
   },
 });

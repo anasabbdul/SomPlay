@@ -1,3 +1,4 @@
+import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
 import {
   FlatList,
@@ -10,36 +11,19 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import ReelItem from '@/components/ReelItem';
-import { DRAMAS, getEpisodes } from '@/constants/data';
+import { DRAMAS } from '@/constants/data';
 import type { ReelData } from '@/constants/data';
 
+/** One reel per film — Plays is film discovery, not episode browsing. */
 function buildFeed(): ReelData[] {
-  const items: ReelData[] = [];
-  const seed = [0, 2, 1, 3, 4, 5, 6, 7, 8, 9, 0, 2, 1, 4];
-  for (const idx of seed) {
-    const drama = DRAMAS[idx % DRAMAS.length];
-    const episodes = getEpisodes(drama.id);
-    for (const ep of episodes.slice(0, 4)) {
-      items.push({
-        id: `${drama.id}-${ep.id}`,
-        drama,
-        episode: ep,
-        likes: Math.floor(Math.random() * 900000) + 50000,
-        comments: Math.floor(Math.random() * 30000) + 1000,
-        shares: Math.floor(Math.random() * 50000) + 2000,
-        hashtags: drama.tags
-          .slice(0, 3)
-          .map((t) => t.replace(/\s+/g, '')),
-        creator: `@${drama.cast[0]?.split(' ')[1]?.toLowerCase() ?? 'shortflix'}`,
-      });
-    }
-  }
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    if (seen.has(item.id)) return false;
-    seen.add(item.id);
-    return true;
-  });
+  return DRAMAS.map((drama) => ({
+    id: drama.id,
+    drama,
+    likes: Math.floor(Math.random() * 900000) + 50000,
+    shares: Math.floor(Math.random() * 50000) + 2000,
+    hashtags: drama.tags.slice(0, 3).map((t) => t.replace(/\s+/g, '')),
+    creator: `@${drama.cast[0]?.split(' ')[1]?.toLowerCase() ?? 'somplay'}`,
+  }));
 }
 
 const FEED = buildFeed();
@@ -47,8 +31,16 @@ const FEED = buildFeed();
 export default function ReelsScreen() {
   const { height: screenHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const [isFocused, setIsFocused] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(0);
   const flatListRef = useRef<FlatList<ReelData>>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => setIsFocused(false);
+    }, []),
+  );
 
   const itemHeight =
     Platform.OS === 'web'
@@ -69,11 +61,11 @@ export default function ReelsScreen() {
     ({ item, index }: ListRenderItemInfo<ReelData>) => (
       <ReelItem
         data={item}
-        isActive={index === currentIndex}
+        isActive={isFocused && index === currentIndex}
         itemHeight={itemHeight}
       />
     ),
-    [currentIndex, itemHeight],
+    [currentIndex, itemHeight, isFocused],
   );
 
   const getItemLayout = useCallback(
@@ -91,6 +83,7 @@ export default function ReelsScreen() {
     <View style={styles.container}>
       <FlatList
         ref={flatListRef}
+        style={styles.list}
         data={FEED}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
@@ -116,6 +109,13 @@ export default function ReelsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    width: '100%',
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+  },
+  list: {
+    flex: 1,
+    width: '100%',
+    backgroundColor: '#000000',
   },
 });

@@ -4,11 +4,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
-  Pressable,
   View,
 } from 'react-native';
 import Animated, {
@@ -23,12 +24,13 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useVideoPlayer, VideoView } from 'expo-video';
 
-import CommentsSheet from '@/components/CommentsSheet';
-import EpisodeDrawer from '@/components/EpisodeDrawer';
 import { useApp } from '@/context/AppContext';
-import { useColors } from '@/hooks/useColors';
-import type { Episode, ReelData } from '@/constants/data';
+import type { ReelData } from '@/constants/data';
+import VideoErrorOverlay from '@/components/VideoErrorOverlay';
+import { usePlaybackPrefs } from '@/hooks/usePlaybackPrefs';
+import { shareDrama } from '@/utils/share';
 
 interface ReelItemProps {
   data: ReelData;
@@ -36,102 +38,176 @@ interface ReelItemProps {
   itemHeight: number;
 }
 
-const EPISODE_SECS = 480;
-
 function formatCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
   return String(n);
 }
 
+/** Film-discovery reel. Episodes live only in Watch Full Series / player. */
 export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) {
-  const { drama, episode, likes: initialLikes, comments, shares, hashtags, creator } = data;
-  const colors = useColors();
+  const { drama, likes: initialLikes } = data;
   const insets = useSafeAreaInsets();
-  const { isFavorite, toggleFavorite, updateProgress, getProgress } = useApp();
+  const {
+    isFavorite,
+    toggleFavorite,
+    getProgress,
+    isLiked: isDramaLiked,
+    toggleLike,
+  } = useApp();
 
+  const liked = isDramaLiked(drama.id);
+  const prefs = usePlaybackPrefs(drama.id);
   const [isPlaying, setIsPlaying] = useState(true);
-  const [isMuted, setIsMuted] = useState(false);
-  const [likesCount, setLikesCount] = useState(initialLikes);
-  const [isLiked, setIsLiked] = useState(false);
-  const [showComments, setShowComments] = useState(false);
-  const [showEpisodes, setShowEpisodes] = useState(false);
-  const [isLongPressing, setIsLongPressing] = useState(false);
+  const [isMuted, setIsMuted] = useState(prefs.startMuted);
+  const [likesCount, setLikesCount] = useState(initialLikes + (liked ? 1 : 0));
+  const [isLiked, setIsLiked] = useState(liked);
+  const [isDescExpanded, setIsDescExpanded] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [hasError, setHasError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+  const [wifiBlocked, setWifiBlocked] = useState(false);
 
-  const progressSV = useSharedValue(0);
   const heartScale = useSharedValue(0);
   const heartOpacity = useSharedValue(0);
-  const scanlinePos = useSharedValue(0);
-  const shimmerX = useSharedValue(-300);
-  const longPressScale = useSharedValue(1);
   const playPauseScale = useSharedValue(1);
   const playPauseOpacity = useSharedValue(0);
+  const rotation = useSharedValue(0);
 
   const lastTap = useRef(0);
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const savedProgress = getProgress(drama.id);
+  const wifiPrompted = useRef(false);
+  const saved = isFavorite(drama.id);
+  const videoSource = prefs.videoSource;
 
   useEffect(() => {
-    if (isActive) {
-      const startFraction = savedProgress?.episodeNumber === episode.episodeNumber
-        ? (savedProgress?.progress ?? 0)
-        : 0;
-      progressSV.value = startFraction;
-      if (isPlaying && !isLongPressing) {
-        const remaining = (1 - startFraction) * EPISODE_SECS * 1000;
-        progressSV.value = withTiming(1, { duration: remaining, easing: Easing.linear });
+    setIsLiked(liked);
+    setLikesCount(initialLikes + (liked ? 1 : 0));
+  }, [liked, initialLikes]);
+
+  useEffect(() => {
+    setIsMuted(prefs.startMuted);
+  }, [prefs.startMuted, drama.id]);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [drama.id]);
+
+  const player = useVideoPlayer(videoSource, (playerInstance) => {
+    playerInstance.loop = true;
+    playerInstance.muted = isMuted;
+    // Don't autoplay here — only the active reel should play (avoids scroll errors).
+  });
+
+  useEffect(() => {
+    player.muted = isMuted;
+  }, [isMuted, player]);
+
+  useEffect(() => {
+    const sub = player.addListener('statusChange', ({ status, error }) => {
+      if (!isActive) return;
+      if (status === 'error' || error) {
+        setHasError(true);
+      } else if (status === 'readyToPlay') {
+        setHasError(false);
       }
-      scanlinePos.value = withRepeat(
-        withTiming(1, { duration: 4000, easing: Easing.linear }),
-        -1,
-        false,
-      );
-      shimmerX.value = withRepeat(
-        withSequence(
-          withTiming(400, { duration: 3000 }),
-          withTiming(-300, { duration: 0 }),
-          withDelay(2000, withTiming(-300, { duration: 0 })),
-        ),
+    });
+    return () => sub.remove();
+  }, [player, retryKey, isActive]);
+
+  useEffect(() => {
+    if (prefs.wifiOnlyStream && isActive && !wifiPrompted.current) {
+      wifiPrompted.current = true;
+      setWifiBlocked(true);
+      player.pause();
+    }
+  }, [prefs.wifiOnlyStream, isActive, player]);
+
+  useEffect(() => {
+    if (wifiBlocked) {
+      player.pause();
+      return;
+    }
+    if (isActive && isPlaying && !hasError) {
+      try {
+        player.play();
+      } catch {
+        setHasError(true);
+      }
+    } else {
+      try {
+        player.pause();
+      } catch {
+        /* player may already be released while recycling */
+      }
+    }
+  }, [isActive, isPlaying, player, hasError, wifiBlocked]);
+
+  useEffect(() => {
+    if (isActive && isPlaying) {
+      rotation.value = withRepeat(
+        withTiming(360, { duration: 12000, easing: Easing.linear }),
         -1,
         false,
       );
     } else {
-      cancelAnimation(progressSV);
-      cancelAnimation(scanlinePos);
-      cancelAnimation(shimmerX);
+      cancelAnimation(rotation);
+    }
+  }, [isActive, isPlaying]);
+
+  useEffect(() => {
+    const endSubscription = player.addListener('playToEnd', () => {
+      player.currentTime = 0;
+      player.play();
+      setProgress(0);
+    });
+    return () => {
+      endSubscription.remove();
+    };
+  }, [player]);
+
+  useEffect(() => {
+    let intervalId: ReturnType<typeof setInterval> | undefined;
+    if (isActive && isPlaying) {
+      intervalId = setInterval(() => {
+        const dur = player.duration;
+        if (dur > 0) {
+          setProgress(player.currentTime / dur);
+        }
+      }, 250);
     }
     return () => {
-      cancelAnimation(progressSV);
-      if (isActive) {
-        updateProgress(drama.id, episode.episodeNumber, progressSV.value);
-      }
+      if (intervalId) clearInterval(intervalId);
     };
-  }, [isActive, isPlaying, isLongPressing]);
+  }, [isActive, isPlaying, player]);
 
-  const progressStyle = useAnimatedStyle(() => ({
-    width: `${progressSV.value * 100}%` as `${number}%`,
-  }));
-  const scanlineStyle = useAnimatedStyle(() => ({
-    top: `${scanlinePos.value * 100}%` as `${number}%`,
-  }));
-  const shimmerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: shimmerX.value }],
-  }));
   const heartStyle = useAnimatedStyle(() => ({
     transform: [{ scale: heartScale.value }],
     opacity: heartOpacity.value,
-  }));
-  const containerStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: longPressScale.value }],
   }));
   const playPauseStyle = useAnimatedStyle(() => ({
     transform: [{ scale: playPauseScale.value }],
     opacity: playPauseOpacity.value,
   }));
+  const rotationStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.value}deg` }],
+  }));
+
+  const openFullSeries = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    player.pause();
+    const resume = getProgress(drama.id);
+    const episode = resume?.episodeNumber ?? 1;
+    router.push(`/player/${drama.id}?episode=${episode}`);
+  }, [drama.id, getProgress, player]);
+
+  const openFilmDetails = useCallback(() => {
+    player.pause();
+    router.push(`/drama/${drama.id}`);
+  }, [drama.id, player]);
 
   const triggerLike = useCallback(() => {
     if (!isLiked) {
+      toggleLike(drama.id);
       setIsLiked(true);
       setLikesCount((n) => n + 1);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -145,7 +221,7 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
       withTiming(1, { duration: 100 }),
       withDelay(500, withTiming(0, { duration: 300 })),
     );
-  }, [isLiked]);
+  }, [isLiked, drama.id, toggleLike]);
 
   const handleTap = useCallback(() => {
     const now = Date.now();
@@ -157,12 +233,6 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
     }
     setIsPlaying((p) => {
       const next = !p;
-      if (next) {
-        const remaining = (1 - progressSV.value) * EPISODE_SECS * 1000;
-        progressSV.value = withTiming(1, { duration: remaining, easing: Easing.linear });
-      } else {
-        cancelAnimation(progressSV);
-      }
       playPauseScale.value = withSequence(
         withSpring(1.3, { damping: 8 }),
         withTiming(1, { duration: 150 }),
@@ -175,233 +245,211 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
     });
   }, [triggerLike]);
 
-  const handleLongPressIn = useCallback(() => {
-    longPressTimer.current = setTimeout(() => {
-      setIsLongPressing(true);
-      longPressScale.value = withTiming(0.96, { duration: 200 });
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-      cancelAnimation(progressSV);
-      const remaining = (1 - progressSV.value) * (EPISODE_SECS / 2) * 1000;
-      progressSV.value = withTiming(1, { duration: remaining, easing: Easing.linear });
-    }, 300);
-  }, []);
-
-  const handleLongPressOut = useCallback(() => {
-    if (longPressTimer.current) clearTimeout(longPressTimer.current);
-    if (isLongPressing) {
-      setIsLongPressing(false);
-      longPressScale.value = withSpring(1, { damping: 12 });
-      cancelAnimation(progressSV);
-      const remaining = (1 - progressSV.value) * EPISODE_SECS * 1000;
-      progressSV.value = withTiming(1, { duration: remaining, easing: Easing.linear });
-    }
-  }, [isLongPressing]);
-
   const handleLikePress = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setIsLiked((v) => {
-      setLikesCount((n) => (v ? n - 1 : n + 1));
-      return !v;
-    });
-  }, []);
+    const nowLiked = toggleLike(drama.id);
+    setIsLiked(nowLiked);
+    setLikesCount((n) => (nowLiked ? n + 1 : Math.max(0, n - 1)));
+  }, [drama.id, toggleLike]);
 
   const handleSave = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     toggleFavorite(drama.id);
   }, [drama.id, toggleFavorite]);
 
-  const saved = isFavorite(drama.id);
+  const handleShare = useCallback(async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const shared = await shareDrama(drama.title, drama.id);
+    if (!shared) {
+      Alert.alert('Share', `Link ready: https://somplay.app/drama/${drama.id}`);
+    }
+  }, [drama.id, drama.title]);
 
-  const topPad = Platform.OS === 'web' ? insets.top : insets.top + 8;
+  const topPad = Platform.OS === 'web' ? insets.top : insets.top + 4;
   const bottomPad = Platform.OS === 'web' ? insets.bottom : insets.bottom + 8;
+  const filmMeta = `${drama.episodeCount} EPS  ·  ${drama.genres.slice(0, 2).join(' · ')}`;
 
   return (
-    <Animated.View style={[styles.container, { height: itemHeight }, containerStyle]}>
-      <Pressable
-        onPress={handleTap}
-        onLongPress={handleLongPressIn}
-        onPressOut={handleLongPressOut}
-        delayLongPress={280}
-        style={StyleSheet.absoluteFill}
-      >
-          {/* ── Video simulation background ── */}
-          <LinearGradient
-            colors={[drama.posterColors[1], drama.posterColors[0], '#020202']}
-            locations={[0, 0.55, 1]}
-            style={StyleSheet.absoluteFill}
-          />
-          {/* scanline */}
-          <Animated.View style={[styles.scanline, scanlineStyle]} />
-          {/* shimmer */}
-          <Animated.View style={[styles.shimmer, shimmerStyle]} />
-          {/* noise overlay */}
-          <View style={styles.noiseOverlay} />
+    <View style={[styles.container, { height: itemHeight }]} key={`reel-${drama.id}-${retryKey}`}>
+      <Pressable onPress={handleTap} style={StyleSheet.absoluteFill}>
+        <VideoView
+          style={StyleSheet.absoluteFill}
+          player={player}
+          nativeControls={false}
+          contentFit="cover"
+        />
 
-          {/* ── Top gradient ── */}
-          <LinearGradient
-            colors={['rgba(0,0,0,0.72)', 'transparent']}
-            locations={[0, 1]}
-            style={[styles.topGradient, { paddingTop: topPad + 4 }]}
-            pointerEvents="none"
-          >
-            <View style={styles.topRow}>
-              <View style={styles.topLeft}>
-                <View style={styles.genreTag}>
-                  <Text style={styles.genreTagText}>{drama.genres[0]}</Text>
-                </View>
-                {drama.isPremium && (
-                  <View style={styles.premiumBadge}>
-                    <MaterialCommunityIcons name="crown" size={10} color="#FFB800" />
-                    <Text style={styles.premiumBadgeText}>Premium</Text>
-                  </View>
-                )}
+        <LinearGradient
+          colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.8)']}
+          locations={[0, 0.4, 1]}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+
+        {hasError && isActive && (
+          <VideoErrorOverlay
+            onRetry={() => {
+              setHasError(false);
+              setRetryKey((k) => k + 1);
+              try {
+                player.currentTime = 0;
+                player.play();
+              } catch {
+                /* remount via retryKey for VideoView parent */
+              }
+              setIsPlaying(true);
+            }}
+          />
+        )}
+
+        {wifiBlocked && (
+          <View style={styles.wifiGate}>
+            <Feather name="wifi-off" size={22} color="#fff" />
+            <Text style={styles.wifiTitle}>Wi‑Fi only streaming</Text>
+            <Text style={styles.wifiDesc}>
+              Wi‑Fi only is on in Settings. Continue on this network for the demo, or turn it off later.
+            </Text>
+            <TouchableOpacity
+              style={styles.wifiBtn}
+              onPress={() => {
+                setWifiBlocked(false);
+                setIsPlaying(true);
+              }}
+            >
+              <Text style={styles.wifiBtnText}>Continue</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        <View style={[styles.topRow, { paddingTop: topPad + 12 }]} pointerEvents="box-none">
+          <View style={styles.topLeft}>
+            <Text style={styles.logoPlays}>SomPlay</Text>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.bottomContainer,
+            { bottom: bottomPad + (Platform.OS === 'web' ? 68 : 64) },
+          ]}
+          pointerEvents="box-none"
+        >
+          <View style={styles.floatingInfoColumn}>
+            <TouchableOpacity
+              onPress={openFullSeries}
+              style={styles.seriesLinkBtn}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="play-circle" size={14} color="#FFB800" />
+              <Text style={styles.seriesLinkText}>Watch Full Series</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={openFilmDetails}
+              style={styles.titleContainer}
+            >
+              <Text style={styles.showTitle} numberOfLines={1}>
+                {drama.title}
+              </Text>
+              <Feather name="chevron-right" size={16} color="#fff" style={styles.titleChevron} />
+            </TouchableOpacity>
+
+            <Text style={styles.filmMeta}>{filmMeta}</Text>
+
+            <TouchableOpacity
+              onPress={() => setIsDescExpanded(!isDescExpanded)}
+              activeOpacity={0.85}
+              style={styles.descBlock}
+            >
+              <Text style={styles.showDesc} numberOfLines={isDescExpanded ? 5 : 2}>
+                {drama.description}
+              </Text>
+              {drama.description.length > 60 && (
+                <Text style={styles.expandLabel}>
+                  {isDescExpanded ? 'Show less' : 'Read more...'}
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <View style={styles.progressRow}>
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
               </View>
-              <TouchableOpacity
-                onPress={() => setIsMuted((m) => !m)}
-                style={styles.muteBtn}
-                hitSlop={12}
-              >
+            </View>
+          </View>
+
+          <View style={styles.actionColumn} pointerEvents="box-none">
+            <ActionButton
+              onPress={handleLikePress}
+              icon={
+                <Ionicons
+                  name={isLiked ? 'flame' : 'flame-outline'}
+                  size={34}
+                  color={isLiked ? '#FF7A00' : '#fff'}
+                />
+              }
+              label={formatCount(likesCount)}
+              active={isLiked}
+              activeColor="#FF7A00"
+            />
+
+            <ActionButton
+              onPress={handleSave}
+              icon={
+                <MaterialCommunityIcons
+                  name={saved ? 'bookmark' : 'bookmark-outline'}
+                  size={33}
+                  color={saved ? '#FFB800' : '#fff'}
+                />
+              }
+              label={saved ? 'Saved' : 'Save'}
+              active={saved}
+              activeColor="#FFB800"
+            />
+
+            <ActionButton
+              onPress={handleShare}
+              icon={<Feather name="share-2" size={31} color="#fff" />}
+              label="Share"
+            />
+
+            <ActionButton
+              onPress={() => {
+                const nextMuted = !isMuted;
+                setIsMuted(nextMuted);
+                player.muted = nextMuted;
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }}
+              icon={
                 <Ionicons
                   name={isMuted ? 'volume-mute' : 'volume-high'}
-                  size={18}
-                  color="rgba(255,255,255,0.8)"
+                  size={32}
+                  color="#fff"
                 />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.topTitle}>{drama.title}</Text>
-            <Text style={styles.topEpisode}>
-              Episode {episode.episodeNumber} of {drama.episodeCount}
-            </Text>
-          </LinearGradient>
-
-          {/* ── Bottom gradient ── */}
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.85)']}
-            locations={[0, 1]}
-            style={[styles.bottomGradient, { paddingBottom: bottomPad + 56 }]}
-            pointerEvents="none"
-          >
-            <Text style={styles.bottomCreator}>{creator}</Text>
-            <Text style={styles.bottomTitle}>{drama.title}</Text>
-            <Text style={styles.bottomDesc} numberOfLines={2}>
-              {drama.description}
-            </Text>
-            <View style={styles.hashtagRow}>
-              {hashtags.map((tag) => (
-                <Text key={tag} style={styles.hashtag}>
-                  #{tag}
-                </Text>
-              ))}
-            </View>
-            <View style={styles.continueRow}>
-              <View style={[styles.progressTrack]}>
-                <Animated.View style={[styles.progressFill, progressStyle]} />
-              </View>
-              <Text style={styles.continueText}>
-                {isLongPressing ? '2× speed' : isPlaying ? 'Watching...' : 'Paused'}
-              </Text>
-            </View>
-          </LinearGradient>
-
-          {/* ── Play/Pause flash ── */}
-          <Animated.View style={[styles.playPauseFlash, playPauseStyle]} pointerEvents="none">
-            <Ionicons
-              name={isPlaying ? 'pause' : 'play'}
-              size={56}
-              color="rgba(255,255,255,0.9)"
+              }
+              label=""
             />
-          </Animated.View>
 
-          {/* ── Heart burst on double-tap ── */}
-          <Animated.View style={[styles.heartBurst, heartStyle]} pointerEvents="none">
-            <Ionicons name="heart" size={90} color="#FF2E55" />
+            <Animated.View style={[styles.miniPosterContainer, rotationStyle]}>
+              <View style={[styles.miniPosterImage, { backgroundColor: drama.posterColors[0] }]} />
+            </Animated.View>
+          </View>
+        </View>
+
+        <Animated.View style={[styles.heartBurst, heartStyle]} pointerEvents="none">
+          <Ionicons name="flame" size={90} color="#FF7A00" />
+        </Animated.View>
+
+        {!isPlaying && (
+          <Animated.View style={[styles.playOverlay, playPauseStyle]} pointerEvents="none">
+            <View style={styles.playOverlayCircle}>
+              <Ionicons name="play" size={28} color="#fff" style={{ marginLeft: 3 }} />
+            </View>
           </Animated.View>
+        )}
       </Pressable>
-
-      {/* ── Right action bar ── */}
-      <View style={[styles.actionBar, { bottom: bottomPad + 70 }]} pointerEvents="box-none">
-        <ActionButton
-          onPress={handleLikePress}
-          icon={
-            <Ionicons
-              name={isLiked ? 'heart' : 'heart-outline'}
-              size={28}
-              color={isLiked ? '#FF2E55' : '#fff'}
-            />
-          }
-          label={formatCount(likesCount)}
-          active={isLiked}
-          activeColor="#FF2E55"
-        />
-        <ActionButton
-          onPress={() => setShowComments(true)}
-          icon={<Ionicons name="chatbubble-ellipses-outline" size={26} color="#fff" />}
-          label={formatCount(comments)}
-        />
-        <ActionButton
-          onPress={handleSave}
-          icon={
-            <MaterialCommunityIcons
-              name={saved ? 'bookmark' : 'bookmark-outline'}
-              size={26}
-              color={saved ? '#FFB800' : '#fff'}
-            />
-          }
-          label={saved ? 'Saved' : 'Save'}
-          active={saved}
-          activeColor="#FFB800"
-        />
-        <ActionButton
-          onPress={() => {}}
-          icon={<Feather name="share-2" size={24} color="#fff" />}
-          label={formatCount(shares)}
-        />
-        <ActionButton
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            router.push(`/player/${drama.id}?episode=${episode.episodeNumber}`);
-          }}
-          icon={<Feather name="download" size={24} color="#fff" />}
-          label="Save"
-        />
-        <ActionButton
-          onPress={() => setShowEpisodes(true)}
-          icon={<Feather name="list" size={24} color="#fff" />}
-          label="Episodes"
-        />
-        <TouchableOpacity
-          onPress={() => router.push(`/drama/${drama.id}`)}
-          style={styles.dramaThumb}
-          activeOpacity={0.8}
-        >
-          <LinearGradient
-            colors={[drama.posterColors[1], drama.posterColors[0]]}
-            style={styles.dramaThumbGrad}
-          />
-          <View style={styles.dramaThumbBorder} />
-        </TouchableOpacity>
-      </View>
-
-      {/* ── Sheets ── */}
-      {showComments && (
-        <CommentsSheet
-          visible={showComments}
-          total={comments}
-          onClose={() => setShowComments(false)}
-        />
-      )}
-      {showEpisodes && (
-        <EpisodeDrawer
-          visible={showEpisodes}
-          drama={drama}
-          currentEpisode={episode}
-          onClose={() => setShowEpisodes(false)}
-          onSelectEpisode={(ep: Episode) => {
-            router.push(`/player/${drama.id}?episode=${ep.episodeNumber}`);
-          }}
-        />
-      )}
-    </Animated.View>
+    </View>
   );
 }
 
@@ -414,175 +462,157 @@ interface ActionButtonProps {
 }
 
 function ActionButton({ onPress, icon, label, active, activeColor }: ActionButtonProps) {
-  const scale = useSharedValue(1);
-  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-
-  const handlePress = () => {
-    scale.value = withSequence(
-      withSpring(0.82, { damping: 6, stiffness: 250 }),
-      withSpring(1, { damping: 8, stiffness: 200 }),
-    );
-    onPress();
-  };
-
   return (
-    <Animated.View style={animStyle}>
-      <TouchableOpacity onPress={handlePress} style={styles.actionBtn} activeOpacity={0.8} hitSlop={6}>
-        {icon}
-        <Text
-          style={[
-            styles.actionLabel,
-            active && activeColor ? { color: activeColor } : {},
-          ]}
-        >
+    <TouchableOpacity onPress={onPress} style={styles.actionBtn} activeOpacity={0.7} hitSlop={4}>
+      <View style={styles.iconCircle}>{icon}</View>
+      {label ? (
+        <Text style={[styles.actionLabel, active && activeColor ? { color: activeColor } : {}]}>
           {label}
         </Text>
-      </TouchableOpacity>
-    </Animated.View>
+      ) : null}
+    </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    width: '100%',
-    overflow: 'hidden',
+    flex: 1,
     backgroundColor: '#000',
   },
-  scanline: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-  },
-  shimmer: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 80,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    transform: [{ skewX: '-20deg' }],
-  },
-  noiseOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.18)',
-  },
-  topGradient: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 16,
-    paddingBottom: 48,
-    gap: 5,
-  },
   topRow: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    paddingHorizontal: 16,
+    zIndex: 20,
+  },
+  logoPlays: {
+    color: '#fff',
+    fontSize: 20,
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: -0.5,
   },
   topLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  genreTag: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    backgroundColor: 'rgba(255,46,85,0.25)',
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(255,46,85,0.5)',
-  },
-  genreTagText: {
-    color: '#FF2E55',
-    fontSize: 11,
-    fontFamily: 'Inter_600SemiBold',
-    letterSpacing: 0.4,
-  },
-  premiumBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    backgroundColor: 'rgba(255,184,0,0.18)',
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(255,184,0,0.4)',
-  },
-  premiumBadgeText: {
-    color: '#FFB800',
-    fontSize: 10,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  muteBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+  wifiGate: {
+    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.78)',
+    gap: 8,
+    paddingHorizontal: 32,
+    zIndex: 25,
   },
-  topTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontFamily: 'Inter_700Bold',
-    letterSpacing: -0.3,
-    textShadowColor: 'rgba(0,0,0,0.6)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
-  },
-  topEpisode: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
-  },
-  bottomGradient: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 16,
-    paddingTop: 60,
-    gap: 5,
-  },
-  bottomCreator: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
-  },
-  bottomTitle: {
+  wifiTitle: {
     color: '#fff',
     fontSize: 16,
     fontFamily: 'Inter_700Bold',
-    letterSpacing: -0.2,
+    marginTop: 4,
   },
-  bottomDesc: {
-    color: 'rgba(255,255,255,0.75)',
+  wifiDesc: {
+    color: 'rgba(255,255,255,0.65)',
     fontSize: 13,
     fontFamily: 'Inter_400Regular',
+    textAlign: 'center',
     lineHeight: 18,
   },
-  hashtagRow: {
-    flexDirection: 'row',
-    gap: 8,
-    flexWrap: 'wrap',
+  wifiBtn: {
+    marginTop: 10,
+    backgroundColor: '#fff',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 12,
   },
-  hashtag: {
-    color: 'rgba(255,255,255,0.6)',
+  wifiBtnText: {
+    color: '#000',
     fontSize: 13,
-    fontFamily: 'Inter_500Medium',
+    fontFamily: 'Inter_700Bold',
   },
-  continueRow: {
-    gap: 5,
+  bottomContainer: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    zIndex: 10,
+  },
+  floatingInfoColumn: {
+    flex: 1,
+    marginRight: 16,
+    gap: 4,
+    paddingLeft: 4,
+  },
+  seriesLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 4.5,
+    alignSelf: 'flex-start',
+    marginBottom: 6,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  seriesLinkText: {
+    color: '#fff',
+    fontSize: 11.5,
+    fontFamily: 'Inter_600SemiBold',
+    marginLeft: 5,
+  },
+  titleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginTop: 2,
+    marginBottom: 2,
+  },
+  showTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontFamily: 'Inter_600SemiBold',
+    flexShrink: 1,
+  },
+  titleChevron: {
+    marginLeft: 3,
+    opacity: 0.8,
+  },
+  filmMeta: {
+    color: 'rgba(255,255,255,0.55)',
+    fontSize: 11.5,
+    fontFamily: 'Inter_500Medium',
+    marginBottom: 2,
+  },
+  descBlock: {
+    gap: 2,
+    marginBottom: 8,
+  },
+  showDesc: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 12.5,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 17,
+  },
+  expandLabel: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 11.5,
+    fontFamily: 'Inter_600SemiBold',
+    marginTop: 1,
+  },
+  progressRow: {
+    marginTop: 4,
+    marginBottom: 21,
   },
   progressTrack: {
-    height: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderRadius: 1,
+    height: 4,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    borderRadius: 2,
     overflow: 'hidden',
   },
   progressFill: {
@@ -590,65 +620,63 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: '#FF2E55',
-    borderRadius: 1,
+    backgroundColor: '#ffffff',
+    borderRadius: 2,
   },
-  continueText: {
-    color: 'rgba(255,255,255,0.45)',
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
-  },
-  playPauseFlash: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: '50%',
-    marginTop: -28,
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+  actionColumn: {
+    width: 50,
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heartBurst: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: '38%',
-    pointerEvents: 'none',
-  },
-  actionBar: {
-    position: 'absolute',
-    right: 10,
-    alignItems: 'center',
-    gap: 20,
-    zIndex: 10,
+    gap: 16,
+    zIndex: 12,
   },
   actionBtn: {
     alignItems: 'center',
     gap: 4,
   },
-  actionLabel: {
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 11,
-    fontFamily: 'Inter_500Medium',
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-  dramaThumb: {
+  iconCircle: {
     width: 44,
     height: 44,
-    borderRadius: 8,
-    overflow: 'hidden',
-    marginTop: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  dramaThumbGrad: {
-    ...StyleSheet.absoluteFillObject,
+  actionLabel: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 10.5,
+    fontFamily: 'Inter_600SemiBold',
+    textAlign: 'center',
   },
-  dramaThumbBorder: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 8,
+  miniPosterContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.3)',
+    borderColor: '#FFB800',
+    overflow: 'hidden',
+    marginTop: 6,
+  },
+  miniPosterImage: {
+    width: '100%',
+    height: '100%',
+  },
+  playOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.15)',
+  },
+  playOverlayCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  heartBurst: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '35%',
   },
 });

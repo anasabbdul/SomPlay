@@ -2,6 +2,7 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useEffect } from 'react';
 import {
+  Alert,
   Dimensions,
   FlatList,
   Pressable,
@@ -13,7 +14,6 @@ import {
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,9 +22,11 @@ import { getEpisodes } from '@/constants/data';
 import type { Drama, Episode } from '@/constants/data';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
+import { promptEpisodeUnlock } from '@/utils/unlock';
 
 const { height: SCREEN_H } = Dimensions.get('window');
 const SHEET_H = SCREEN_H * 0.72;
+const FADE_MS = 220;
 
 interface EpisodeDrawerProps {
   visible: boolean;
@@ -43,25 +45,16 @@ export default function EpisodeDrawer({
 }: EpisodeDrawerProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { getProgress, isDownloaded } = useApp();
+  const { getProgress, isDownloaded, canAccessEpisode, requestDownload, coins, unlockEpisodeWithCoins } =
+    useApp();
 
-  const translateY = useSharedValue(SHEET_H);
   const opacity = useSharedValue(0);
 
   useEffect(() => {
-    if (visible) {
-      opacity.value = withTiming(1, { duration: 180 });
-      translateY.value = withSpring(0, { damping: 22, stiffness: 200 });
-    } else {
-      opacity.value = withTiming(0, { duration: 180 });
-      translateY.value = withSpring(SHEET_H, { damping: 22, stiffness: 200 });
-    }
+    opacity.value = withTiming(visible ? 1 : 0, { duration: FADE_MS });
   }, [visible]);
 
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
-  const backdropStyle = useAnimatedStyle(() => ({
+  const fadeStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
   }));
 
@@ -70,14 +63,15 @@ export default function EpisodeDrawer({
 
   return (
     <>
-      <Animated.View style={[styles.backdrop, backdropStyle]} pointerEvents={visible ? 'auto' : 'none'}>
+      <Animated.View style={[styles.backdrop, fadeStyle]} pointerEvents={visible ? 'auto' : 'none'}>
         <Pressable onPress={onClose} style={StyleSheet.absoluteFill} />
       </Animated.View>
       <Animated.View
+        pointerEvents={visible ? 'auto' : 'none'}
         style={[
           styles.sheet,
           { backgroundColor: colors.card, height: SHEET_H },
-          sheetStyle,
+          fadeStyle,
         ]}
       >
         <View style={[styles.handle, { backgroundColor: colors.border }]} />
@@ -114,15 +108,26 @@ export default function EpisodeDrawer({
             const epProgress =
               progress?.episodeNumber === item.episodeNumber ? progress.progress : 0;
             const downloaded = isDownloaded(item.id);
+            const locked = !canAccessEpisode(item.isLocked, item.id);
 
             return (
               <TouchableOpacity
                 onPress={() => {
-                  if (!item.isLocked) {
+                  if (locked) {
+                    promptEpisodeUnlock({
+                      episodeId: item.id,
+                      isLocked: item.isLocked,
+                      title: item.title,
+                      coins,
+                      unlockEpisodeWithCoins,
+                      onUnlocked: () => {
+                        onSelectEpisode(item);
+                        onClose();
+                      },
+                    });
+                  } else {
                     onSelectEpisode(item);
                     onClose();
-                  } else {
-                    router.push('/subscription');
                   }
                 }}
                 activeOpacity={0.75}
@@ -141,7 +146,7 @@ export default function EpisodeDrawer({
                     },
                   ]}
                 >
-                  {item.isLocked ? (
+                  {locked ? (
                     <Ionicons name="lock-closed" size={12} color={colors.mutedForeground} />
                   ) : (
                     <Text
@@ -174,7 +179,7 @@ export default function EpisodeDrawer({
                     <Text style={[styles.epDuration, { color: colors.mutedForeground }]}>
                       {item.duration}
                     </Text>
-                    {item.isLocked && (
+                    {locked && (
                       <View style={[styles.premiumTag, { backgroundColor: colors.primary + '22' }]}>
                         <Text style={[styles.premiumTagText, { color: colors.primary }]}>
                           Premium
@@ -197,9 +202,37 @@ export default function EpisodeDrawer({
                   )}
                 </View>
 
-                {downloaded && (
-                  <Feather name="check-circle" size={14} color={colors.primary} />
-                )}
+                <TouchableOpacity
+                    hitSlop={10}
+                    onPress={() => {
+                      if (locked) {
+                        router.push('/subscription');
+                        return;
+                      }
+                      const result = requestDownload(item.id);
+                      if (result === 'need_vip') {
+                        router.push('/subscription');
+                      } else if (result === 'wifi_queued') {
+                        Alert.alert(
+                          'Queued for Wi‑Fi',
+                          'Wi‑Fi only downloads is on. Episode is saved in Downloads for this demo.',
+                        );
+                      }
+                    }}
+                    style={{ padding: 4 }}
+                  >
+                    <Feather
+                      name={
+                        locked
+                          ? 'lock'
+                          : downloaded
+                            ? 'check-circle'
+                            : 'download'
+                      }
+                      size={16}
+                      color={downloaded ? colors.primary : colors.mutedForeground}
+                    />
+                  </TouchableOpacity>
               </TouchableOpacity>
             );
           }}
