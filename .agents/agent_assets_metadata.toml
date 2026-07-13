@@ -1,0 +1,26 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "ZW3BGR_WRQTvqXtEoilVo"
+uri = "file://artifacts/shortflix/assets/images/icon.png"
+type = "image"
+title = "generated_image"
+
+[[generated]]
+id = "LuzlVAO2VP2vSZoqafxpr"
+uri = "file://artifacts/shortflix/assets/images/hero1.png"
+type = "image"
+title = "generated_image"
+
+[[generated]]
+id = "5aJvqCi0L357W2NPsF2S-"
+uri = "file://artifacts/shortflix/assets/images/hero2.png"
+type = "image"
+title = "generated_image"
+
+[[generated]]
+id = "5tXMPrdo9yyp03BHmIAt2"
+uri = "file://artifacts/shortflix/assets/images/hero3.png"
+type = "image"
+title = "generated_image"

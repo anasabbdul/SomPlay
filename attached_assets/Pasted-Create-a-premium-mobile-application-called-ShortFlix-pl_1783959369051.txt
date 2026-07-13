@@ -1,0 +1,517 @@
+Create a premium mobile application called ShortFlix (placeholder name), inspired by ReelShort, with a modern, elegant, and cinematic user experience.
+
+The application should allow users to watch vertical short dramas in episodes and provide a smooth Netflix-quality experience optimized for mobile devices.
+
+Design Style
+Minimalist
+Dark Mode by default
+Black (#0B0B0B) background
+Red accent (#FF2E55)
+White typography
+Smooth animations
+Rounded corners
+Glassmorphism where appropriate
+Premium streaming app aesthetics
+Fully responsive
+Native iOS & Android feel
+Authentication
+
+Support
+
+Email login
+Google Sign-In
+Apple Sign-In
+Guest Mode
+
+User Profile should include
+
+Avatar
+Username
+Subscription status
+Watch history
+Favorites
+Continue Watching
+Downloaded episodes
+Settings
+Home Screen
+
+Hero Banner
+
+Large featured drama with
+
+Background trailer autoplay
+Play button
+Add to Watchlist
+Share
+More Info
+
+Below the hero:
+
+Continue Watching
+
+Trending Today
+
+Top Romance
+
+CEO Stories
+
+Mafia
+
+Werewolf
+
+Fantasy
+
+Comedy
+
+New Releases
+
+Editors' Picks
+
+Recommended For You
+
+Recently Added
+
+Each section scrolls horizontally.
+
+Search
+
+Powerful search supporting
+
+Title
+
+Actor
+
+Genre
+
+Tags
+
+Keywords
+
+Recent searches
+
+Trending searches
+
+Voice search
+
+Advanced filters
+
+Genre
+
+Country
+
+Language
+
+Release Year
+
+Duration
+
+Popularity
+
+Free/Premium
+
+Drama Details
+
+Each drama should display
+
+Poster
+
+Background artwork
+
+Trailer
+
+Rating
+
+Views
+
+Episode count
+
+Description
+
+Cast
+
+Genre
+
+Release year
+
+Language
+
+Duration
+
+Buttons
+
+Play
+
+Continue Watching
+
+Download
+
+Favorite
+
+Share
+
+Report
+
+Comments
+
+Related dramas
+
+Video Player
+
+Professional vertical player
+
+9:16 video
+
+Adaptive streaming
+
+1080p
+
+720p
+
+480p
+
+Auto Quality
+
+Features
+
+Auto next episode
+
+Picture in Picture
+
+Playback speed
+
+Captions
+
+Gesture brightness
+
+Gesture volume
+
+Double tap seek
+
+Episode list
+
+Skip intro
+
+Resume playback
+
+Auto save progress
+
+Mini player
+
+Screen lock
+
+Landscape support
+
+Episode System
+
+Episodes should display
+
+Locked
+
+Unlocked
+
+Premium
+
+Watched
+
+Downloaded
+
+Duration
+
+Episode title
+
+Thumbnail
+
+Completion progress
+
+Recommendation Engine
+
+Recommend content based on
+
+Watch history
+
+Favorite genres
+
+Completion rate
+
+Popular shows
+
+Recently watched
+
+Time of day
+
+Trending
+
+Categories
+
+Romance
+
+CEO
+
+Billionaire
+
+Revenge
+
+Fantasy
+
+Sci-Fi
+
+Comedy
+
+Action
+
+Historical
+
+Family
+
+Drama
+
+LGBTQ+
+
+Teen
+
+Thriller
+
+Crime
+
+Mystery
+
+Social Features
+
+Likes
+
+Comments
+
+Replies
+
+Share to
+
+Instagram
+
+TikTok
+
+Facebook
+
+WhatsApp
+
+Telegram
+
+Copy Link
+
+Follow creators
+
+Notifications
+
+Downloads
+
+Offline mode
+
+Download quality
+
+Storage management
+
+Downloaded list
+
+Auto delete watched episodes
+
+Wi-Fi only downloads
+
+Subscription System
+
+Free plan
+
+Watch ads
+
+Limited episodes
+
+Premium
+
+Unlimited watching
+
+No ads
+
+Exclusive content
+
+Offline downloads
+
+Early access
+
+Support
+
+Monthly
+
+Yearly
+
+Lifetime
+
+Promo codes
+
+Restore purchases
+
+Admin Dashboard
+
+Manage
+
+Users
+
+Subscriptions
+
+Videos
+
+Episodes
+
+Genres
+
+Comments
+
+Reports
+
+Payments
+
+Analytics
+
+Creators
+
+Advertisements
+
+Notifications
+
+Banners
+
+Featured content
+
+Creator Dashboard
+
+Upload videos
+
+Upload subtitles
+
+Schedule release
+
+Analytics
+
+Revenue
+
+Audience retention
+
+Likes
+
+Comments
+
+Followers
+
+Episode management
+
+Notifications
+
+New episodes
+
+Recommended dramas
+
+Subscription reminders
+
+Special offers
+
+Trending content
+
+Creator uploads
+
+Watch reminders
+
+AI Features
+
+AI recommendations
+
+Smart search
+
+Auto subtitle generation
+
+Auto thumbnail generation
+
+Scene detection
+
+Episode highlights
+
+Trending prediction
+
+Performance
+
+Lazy loading
+
+Caching
+
+CDN support
+
+Video compression
+
+Offline cache
+
+Instant search
+
+Fast startup
+
+Smooth scrolling
+
+60 FPS animations
+
+Security
+
+Encrypted authentication
+
+Secure video streaming
+
+DRM-ready architecture
+
+JWT authentication
+
+Role-based permissions
+
+Privacy controls
+
+Accessibility
+
+VoiceOver support
+
+Screen reader compatibility
+
+Dynamic font sizing
+
+High contrast mode
+
+Caption customization
+
+Tech Stack
+
+Frontend:
+
+Flutter (or React Native)
+
+Backend:
+
+Firebase Authentication
+Firestore
+Firebase Storage
+Cloud Functions
+
+Video:
+
+Mux or Cloudflare Stream
+HLS streaming
+Adaptive bitrate
+
+Payments:
+
+Apple In-App Purchase
+Google Play Billing
+Stripe (for web)
+
+Analytics:
+
+Firebase Analytics
+Crashlytics
+
+Notifications:
+
+Firebase Cloud Messaging
+Final Goal
+
+Build a polished, production-ready application that feels as premium as ReelShort, with a fast, intuitive interface, engaging recommendations, seamless vertical video playback, robust creator and admin tools, and scalable cloud infrastructure suitable for millions of users. The app should emphasize binge-watching through short, cliffhanger-driven episodes while delivering a smooth, high-performance experience across iOS, Android, and the web.
