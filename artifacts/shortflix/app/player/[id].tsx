@@ -1,5 +1,6 @@
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -8,228 +9,471 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  TouchableWithoutFeedback,
+  Pressable,
   View,
+  Alert,
+  Image,
+  FlatList,
+  ListRenderItemInfo,
   useWindowDimensions,
 } from 'react-native';
 import Animated, {
-  cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
+  withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { BlurView } from 'expo-blur';
 
 import { DRAMAS, getEpisodes } from '@/constants/data';
+import type { Drama, Episode } from '@/constants/data';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
+import EpisodeDrawer from '@/components/EpisodeDrawer';
 
-const EPISODE_DURATION_SECONDS = 480;
+const LOCAL_VIDEO = require('../../assets/videos /VIDEO-2026-07-13-20-13-14.mp4');
 
-export default function PlayerScreen() {
-  const { id, episode } = useLocalSearchParams<{ id: string; episode?: string }>();
+function formatCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
+  return String(n);
+}
+
+// -------------------------------------------------------------
+// Individual Episode Player Item Component
+// -------------------------------------------------------------
+interface PlayerReelItemProps {
+  drama: Drama;
+  episode: Episode;
+  isActive: boolean;
+  itemHeight: number;
+  episodes: Episode[];
+  onOpenEpisodes: (ep: Episode) => void;
+}
+
+function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpenEpisodes }: PlayerReelItemProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { width: screenWidth } = useWindowDimensions();
-  const { updateProgress } = useApp();
+  const { isFavorite, toggleFavorite } = useApp();
+
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
+  const [likesCount, setLikesCount] = useState(Math.floor(Math.random() * 80000) + 12000);
+  const [isLiked, setIsLiked] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  const heartScale = useSharedValue(0);
+  const heartOpacity = useSharedValue(0);
+  const playPauseScale = useSharedValue(1);
+  const playPauseOpacity = useSharedValue(0);
+  const lastTap = useRef(0);
+
+  const saved = isFavorite(drama.id);
+
+  const player = useVideoPlayer(LOCAL_VIDEO, (playerInstance) => {
+    playerInstance.loop = true;
+    playerInstance.muted = isMuted;
+    playerInstance.play();
+  });
+
+  useEffect(() => {
+    player.muted = isMuted;
+  }, [isMuted, player]);
+
+  // Pause / Play based on viewable status
+  useEffect(() => {
+    if (isActive) {
+      if (isPlaying) {
+        player.play();
+      } else {
+        player.pause();
+      }
+    } else {
+      player.pause();
+    }
+  }, [isActive, isPlaying, player]);
+
+  // Explicit Play To End Loop Listener
+  useEffect(() => {
+    const endSubscription = player.addListener('playToEnd', () => {
+      player.currentTime = 0;
+      player.play();
+      setProgress(0);
+    });
+    return () => {
+      endSubscription.remove();
+    };
+  }, [player]);
+
+  // Robust Interval Progress Poller
+  useEffect(() => {
+    let intervalId: any;
+    if (isActive && isPlaying) {
+      intervalId = setInterval(() => {
+        const dur = player.duration;
+        if (dur > 0) {
+          setProgress(player.currentTime / dur);
+        }
+      }, 250);
+    }
+    return () => {
+      if (intervalId) {
+        clearInterval(intervalId);
+      }
+    };
+  }, [isActive, isPlaying, player]);
+
+  const heartStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: heartScale.value }],
+    opacity: heartOpacity.value,
+  }));
+  const playPauseStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: playPauseScale.value }],
+    opacity: playPauseOpacity.value,
+  }));
+
+  const triggerLike = useCallback(() => {
+    if (!isLiked) {
+      setIsLiked(true);
+      setLikesCount((n) => n + 1);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
+    heartScale.value = withSequence(
+      withSpring(1.3, { damping: 6, stiffness: 200 }),
+      withTiming(1, { duration: 200 }),
+      withDelay(400, withTiming(0, { duration: 300 })),
+    );
+    heartOpacity.value = withSequence(
+      withTiming(1, { duration: 100 }),
+      withDelay(500, withTiming(0, { duration: 300 })),
+    );
+  }, [isLiked]);
+
+  const handleTap = useCallback(() => {
+    const now = Date.now();
+    const delta = now - lastTap.current;
+    lastTap.current = now;
+    if (delta < 300) {
+      triggerLike();
+      return;
+    }
+    setIsPlaying((p) => {
+      const next = !p;
+      if (next) {
+        player.play();
+      } else {
+        player.pause();
+      }
+      playPauseScale.value = withSequence(
+        withSpring(1.3, { damping: 8 }),
+        withTiming(1, { duration: 150 }),
+      );
+      playPauseOpacity.value = withSequence(
+        withTiming(1, { duration: 80 }),
+        withDelay(600, withTiming(0, { duration: 300 })),
+      );
+      return next;
+    });
+  }, [triggerLike, player]);
+
+  const handleLikePress = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (isLiked) {
+      setIsLiked(false);
+      setLikesCount((n) => n - 1);
+    } else {
+      setIsLiked(true);
+      setLikesCount((n) => n + 1);
+    }
+  }, [isLiked]);
+
+  const handleSave = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    toggleFavorite(drama.id);
+  }, [drama.id, toggleFavorite]);
+
+  const handleShare = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    Alert.alert('Share Link', `Direct streaming link to "${drama.title}" has been copied to your clipboard!`);
+  }, [drama.title]);
+
+  const topPad = Platform.OS === 'web' ? insets.top : insets.top + 4;
+  const bottomPad = Platform.OS === 'web' ? insets.bottom : insets.bottom + 8;
+
+  return (
+    <View style={[styles.itemContainer, { height: itemHeight }]}>
+      <Pressable onPress={handleTap} style={StyleSheet.absoluteFill}>
+        <VideoView
+          style={StyleSheet.absoluteFill}
+          player={player}
+          nativeControls={false}
+          contentFit="cover"
+        />
+
+        {/* Ambient Spot Vignettes */}
+        <LinearGradient
+          colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.8)']}
+          locations={[0, 0.4, 1]}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+
+        {/* Exit Chevron Button at Top Left (Only when paused) */}
+        {!isPlaying && (
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={[styles.backButton, { top: topPad + 12 }]}
+            activeOpacity={0.8}
+          >
+            <Feather name="chevron-left" size={26} color="#fff" />
+          </TouchableOpacity>
+        )}
+
+        {/* HUD Bottom Content Area */}
+        <View
+          style={[styles.bottomContainer, { bottom: bottomPad + 58 }]}
+          pointerEvents="box-none"
+        >
+          {/* Borderless Floating Info Column */}
+          <View style={styles.floatingInfoColumn}>
+            {!isPlaying && (
+              <>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => router.push(`/drama/${drama.id}`)}
+                  style={styles.titleContainer}
+                >
+                  <Text style={styles.showTitle} numberOfLines={1}>{drama.title}</Text>
+                  <Feather name="chevron-right" size={16} color="#fff" style={styles.titleChevron} />
+                </TouchableOpacity>
+
+                <View style={styles.descBlock}>
+                  <Text style={styles.showDesc} numberOfLines={3}>
+                    {drama.description}
+                  </Text>
+                </View>
+              </>
+            )}
+          </View>
+
+          {/* Floating Actions Sidebar (Only when paused) */}
+          {!isPlaying && (
+            <View style={styles.actionColumn} pointerEvents="box-none">
+              <ActionButton
+                onPress={handleLikePress}
+                icon={
+                  <Ionicons
+                    name={isLiked ? 'flame' : 'flame-outline'}
+                    size={34}
+                    color={isLiked ? '#FF7A00' : '#fff'}
+                  />
+                }
+                label={formatCount(likesCount)}
+                active={isLiked}
+                activeColor="#FF7A00"
+              />
+
+              <ActionButton
+                onPress={handleSave}
+                icon={
+                  <MaterialCommunityIcons
+                    name={saved ? 'bookmark' : 'bookmark-outline'}
+                    size={33}
+                    color={saved ? '#FFB800' : '#fff'}
+                  />
+                }
+                label={saved ? "Saved" : "Save"}
+                active={saved}
+                activeColor="#FFB800"
+              />
+
+              <ActionButton
+                onPress={handleShare}
+                icon={<Feather name="share-2" size={31} color="#fff" />}
+                label="Share"
+              />
+
+              <ActionButton
+                onPress={() => {
+                  const nextMuted = !isMuted;
+                  setIsMuted(nextMuted);
+                  player.muted = nextMuted;
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }}
+                icon={
+                  <Ionicons
+                    name={isMuted ? 'volume-mute' : 'volume-high'}
+                    size={32}
+                    color="#fff"
+                  />
+                }
+                label=""
+              />
+            </View>
+          )}
+        </View>
+
+        {/* Double-Tap Flame Burst */}
+        <Animated.View style={[styles.heartBurst, heartStyle]} pointerEvents="none">
+          <Ionicons name="flame" size={90} color="#FF7A00" />
+        </Animated.View>
+
+        {/* Play Icon Overlay when Paused */}
+        {!isPlaying && (
+          <View style={styles.playOverlay} pointerEvents="none">
+            <View style={styles.playOverlayCircle}>
+              <Ionicons name="play" size={28} color="#fff" style={{ marginLeft: 3 }} />
+            </View>
+          </View>
+        )}
+      </Pressable>
+
+      {/* Episodes Quick Bar */}
+      <BlurView intensity={25} tint="dark" style={[styles.playingBottomBar, { bottom: 0, height: 52 + bottomPad, paddingBottom: bottomPad }]}>
+        {/* Progress Line on top of the bar */}
+        <View style={styles.playingProgressTrack}>
+          <View style={[styles.playingProgressFill, { width: `${progress * 100}%` }]} />
+        </View>
+
+        {/* Centered Episodes Button */}
+        <TouchableOpacity
+          onPress={() => onOpenEpisodes(episode)}
+          style={styles.playingEpisodesBtn}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.playingEpisodesText}>EP {episode.episodeNumber} / {drama.episodeCount}</Text>
+          <Feather name="chevron-up" size={13} color="#FFB800" />
+        </TouchableOpacity>
+      </BlurView>
+    </View>
+  );
+}
+
+// -------------------------------------------------------------
+// Parent Player Screen Component
+// -------------------------------------------------------------
+export default function PlayerScreen() {
+  const { id, episode } = useLocalSearchParams<{ id: string; episode?: string }>();
+  const { height: screenHeight } = useWindowDimensions();
+  const flatListRef = useRef<FlatList<Episode>>(null);
 
   const drama = DRAMAS.find((d) => d.id === id);
   const epNum = parseInt(episode ?? '1', 10);
   const episodes = drama ? getEpisodes(drama.id) : [];
-  const currentEp = episodes.find((e) => e.episodeNumber === epNum) ?? episodes[0];
 
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [showControls, setShowControls] = useState(true);
-  const [speed, setSpeed] = useState(1);
-  const [showSpeedMenu, setShowSpeedMenu] = useState(false);
-  const progressValue = useSharedValue(0);
-  const controlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [currentIndex, setCurrentIndex] = useState(epNum - 1);
+  const [showEpisodes, setShowEpisodes] = useState(false);
 
-  const barWidth = screenWidth - 32;
-
-  const progressBarStyle = useAnimatedStyle(() => ({
-    width: progressValue.value * barWidth,
-  }));
-
-  const saveProgress = useCallback(() => {
-    if (drama) {
-      updateProgress(drama.id, epNum, progressValue.value);
-    }
-  }, [drama, epNum, updateProgress, progressValue]);
-
-  useEffect(() => {
-    progressValue.value = 0;
-    if (isPlaying) {
-      progressValue.value = withTiming(1, {
-        duration: (EPISODE_DURATION_SECONDS / speed) * 1000,
-      });
-    }
-    return () => {
-      cancelAnimation(progressValue);
-      saveProgress();
-    };
-  }, [isPlaying, speed]);
-
-  useEffect(() => {
-    if (showControls) {
-      if (controlsTimer.current) clearTimeout(controlsTimer.current);
-      controlsTimer.current = setTimeout(() => setShowControls(false), 3000);
-    }
-    return () => {
-      if (controlsTimer.current) clearTimeout(controlsTimer.current);
-    };
-  }, [showControls]);
-
-  const handleTap = () => {
-    setShowControls((v) => !v);
-    setShowSpeedMenu(false);
-  };
-
-  const handlePlayPause = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setIsPlaying((v) => {
-      if (!v) {
-        progressValue.value = withTiming(1, {
-          duration: (1 - progressValue.value) * (EPISODE_DURATION_SECONDS / speed) * 1000,
-        });
-      } else {
-        cancelAnimation(progressValue);
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 50 });
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
+      if (viewableItems.length > 0 && viewableItems[0].index !== null) {
+        setCurrentIndex(viewableItems[0].index);
       }
-      return !v;
-    });
-    setShowControls(true);
-  };
+    },
+    [],
+  );
 
-  const handleSeekForward = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const jump = 15 / EPISODE_DURATION_SECONDS;
-    const newVal = Math.min(1, progressValue.value + jump);
-    cancelAnimation(progressValue);
-    progressValue.value = newVal;
-    if (isPlaying) {
-      progressValue.value = withTiming(1, {
-        duration: (1 - newVal) * (EPISODE_DURATION_SECONDS / speed) * 1000,
-      });
+  const handleEpisodeSelect = (ep: Episode) => {
+    setShowEpisodes(false);
+    const idx = episodes.findIndex((e) => e.episodeNumber === ep.episodeNumber);
+    if (idx !== -1 && flatListRef.current) {
+      flatListRef.current.scrollToIndex({ index: idx, animated: false });
+      setCurrentIndex(idx);
     }
   };
 
-  const handleSeekBack = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const jump = 15 / EPISODE_DURATION_SECONDS;
-    const newVal = Math.max(0, progressValue.value - jump);
-    cancelAnimation(progressValue);
-    progressValue.value = newVal;
-    if (isPlaying) {
-      progressValue.value = withTiming(1, {
-        duration: (1 - newVal) * (EPISODE_DURATION_SECONDS / speed) * 1000,
-      });
-    }
-  };
+  const renderItem = useCallback(
+    ({ item, index }: ListRenderItemInfo<Episode>) => {
+      if (!drama) return null;
+      return (
+        <PlayerReelItem
+          drama={drama}
+          episode={item}
+          isActive={index === currentIndex}
+          itemHeight={screenHeight}
+          episodes={episodes}
+          onOpenEpisodes={() => setShowEpisodes(true)}
+        />
+      );
+    },
+    [currentIndex, screenHeight, drama, episodes],
+  );
 
-  const handleNextEpisode = () => {
-    const nextEp = episodes.find((e) => e.episodeNumber === epNum + 1);
-    if (nextEp) {
-      saveProgress();
-      router.replace(`/player/${id}?episode=${epNum + 1}`);
-    }
-  };
+  const getItemLayout = useCallback(
+    (_: unknown, index: number) => ({
+      length: screenHeight,
+      offset: screenHeight * index,
+      index,
+    }),
+    [screenHeight],
+  );
 
-  const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
-  const topPad = Platform.OS === 'web' ? 67 + insets.top : insets.top;
-  const bottomPad = Platform.OS === 'web' ? 34 + insets.bottom : insets.bottom;
+  const keyExtractor = useCallback((item: Episode) => item.id, []);
 
-  if (!drama || !currentEp) return null;
+  if (!drama) return null;
 
   return (
     <View style={styles.container}>
-      <StatusBar style="light" hidden />
+      <FlatList
+        ref={flatListRef}
+        data={episodes}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        getItemLayout={getItemLayout}
+        pagingEnabled
+        snapToInterval={screenHeight}
+        snapToAlignment="start"
+        decelerationRate="fast"
+        showsVerticalScrollIndicator={false}
+        disableIntervalMomentum
+        viewabilityConfig={viewabilityConfig.current}
+        onViewableItemsChanged={onViewableItemsChanged}
+        initialScrollIndex={epNum - 1}
+        removeClippedSubviews={Platform.OS !== 'web'}
+        contentContainerStyle={{ flexGrow: 0 }}
+      />
 
-      <TouchableWithoutFeedback onPress={handleTap}>
-        <View style={styles.videoArea}>
-          <View style={styles.videoBg}>
-            <View style={styles.cinemaLines}>
-              {Array.from({ length: 12 }).map((_, i) => (
-                <View key={i} style={styles.cinemaLine} />
-              ))}
-            </View>
-            <Text style={styles.watermark}>{drama.title.toUpperCase()}</Text>
-          </View>
-        </View>
-      </TouchableWithoutFeedback>
-
-      {showControls && (
-        <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-          <View style={[styles.topBar, { paddingTop: topPad + 8 }]}>
-            <TouchableOpacity onPress={() => { saveProgress(); router.back(); }} hitSlop={8}>
-              <Ionicons name="chevron-down" size={28} color="#fff" />
-            </TouchableOpacity>
-            <View style={styles.epInfo}>
-              <Text style={styles.epInfoTitle} numberOfLines={1}>{drama.title}</Text>
-              <Text style={styles.epInfoSub}>Ep {epNum} · {currentEp.title}</Text>
-            </View>
-            <TouchableOpacity onPress={() => setShowSpeedMenu((v) => !v)} hitSlop={8}>
-              <Text style={styles.speedBtn}>{speed}x</Text>
-            </TouchableOpacity>
-          </View>
-
-          {showSpeedMenu && (
-            <View style={[styles.speedMenu, { backgroundColor: colors.card }]}>
-              {speeds.map((s) => (
-                <TouchableOpacity
-                  key={s}
-                  onPress={() => { setSpeed(s); setShowSpeedMenu(false); }}
-                  style={[
-                    styles.speedItem,
-                    s === speed && { backgroundColor: colors.primary + '33' },
-                  ]}
-                >
-                  <Text style={[styles.speedItemText, { color: s === speed ? colors.primary : '#fff' }]}>
-                    {s}x
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-
-          <View style={styles.centerControls}>
-            <TouchableOpacity onPress={handleSeekBack} style={styles.seekBtn} hitSlop={12}>
-              <MaterialCommunityIcons name="rewind-15" size={36} color="#fff" />
-            </TouchableOpacity>
-            <TouchableOpacity onPress={handlePlayPause} style={styles.playPauseBtn} hitSlop={12}>
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={40} color="#fff" />
-            </TouchableOpacity>
-            <TouchableOpacity onPress={handleSeekForward} style={styles.seekBtn} hitSlop={12}>
-              <MaterialCommunityIcons name="fast-forward-15" size={36} color="#fff" />
-            </TouchableOpacity>
-          </View>
-
-          <View style={[styles.bottomControls, { paddingBottom: bottomPad + 16 }]}>
-            <View style={styles.progressContainer}>
-              <View style={[styles.progressTrack, { width: barWidth }]}>
-                <Animated.View style={[styles.progressFill, progressBarStyle]} />
-                <Animated.View style={[styles.progressThumb, progressBarStyle]} />
-              </View>
-              <View style={styles.progressLabels}>
-                <Text style={styles.progressTime}>0:00</Text>
-                <Text style={styles.progressTime}>{drama.episodeDuration}</Text>
-              </View>
-            </View>
-            <View style={styles.bottomRow}>
-              <TouchableOpacity onPress={() => {}} hitSlop={8}>
-                <Feather name="lock" size={18} color="rgba(255,255,255,0.7)" />
-              </TouchableOpacity>
-              <TouchableOpacity onPress={handleNextEpisode} hitSlop={8} style={styles.nextBtn}>
-                <Text style={styles.nextBtnText}>Next Episode</Text>
-                <Ionicons name="play-skip-forward" size={16} color={colors.primary} />
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => {}} hitSlop={8}>
-                <Feather name="list" size={18} color="rgba(255,255,255,0.7)" />
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+      {showEpisodes && (
+        <EpisodeDrawer
+          visible={showEpisodes}
+          drama={drama}
+          currentEpisode={episodes[currentIndex] ?? episodes[0]}
+          onClose={() => setShowEpisodes(false)}
+          onSelectEpisode={handleEpisodeSelect}
+        />
       )}
     </View>
+  );
+}
+
+// -------------------------------------------------------------
+// Action Button Helper Sub-Component
+// -------------------------------------------------------------
+interface ActionButtonProps {
+  onPress: () => void;
+  icon: React.ReactNode;
+  label: string;
+  active?: boolean;
+  activeColor?: string;
+}
+
+function ActionButton({ onPress, icon, label, active, activeColor }: ActionButtonProps) {
+  return (
+    <TouchableOpacity onPress={onPress} style={styles.actionBtn} activeOpacity={0.7} hitSlop={4}>
+      <View style={styles.iconCircle}>
+        {icon}
+      </View>
+      {label ? (
+        <Text style={[styles.actionLabel, active && activeColor ? { color: activeColor } : {}]}>
+          {label}
+        </Text>
+      ) : null}
+    </TouchableOpacity>
   );
 }
 
@@ -238,174 +482,164 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000',
   },
-  videoArea: {
-    flex: 1,
-  },
-  videoBg: {
-    flex: 1,
-    backgroundColor: '#050505',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  cinemaLines: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    opacity: 0.03,
-  },
-  cinemaLine: {
+  itemContainer: {
     width: '100%',
-    height: 1,
-    backgroundColor: '#fff',
-    marginVertical: 20,
-  },
-  watermark: {
-    color: 'rgba(255,46,85,0.06)',
-    fontSize: 64,
-    fontFamily: 'Inter_700Bold',
-    letterSpacing: 8,
-    textAlign: 'center',
-  },
-  topBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    gap: 12,
-  },
-  epInfo: {
-    flex: 1,
-  },
-  epInfoTitle: {
-    color: '#fff',
-    fontSize: 14,
-    fontFamily: 'Inter_600SemiBold',
-    letterSpacing: -0.2,
-  },
-  epInfoSub: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
-    marginTop: 1,
-  },
-  speedBtn: {
-    color: '#fff',
-    fontSize: 14,
-    fontFamily: 'Inter_600SemiBold',
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
-  speedMenu: {
-    position: 'absolute',
-    top: 80,
-    right: 16,
-    borderRadius: 12,
+    backgroundColor: '#000',
     overflow: 'hidden',
-    zIndex: 100,
-    minWidth: 80,
   },
-  speedItem: {
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+  backButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    borderWidth: 0.8,
+    borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
-  },
-  speedItemText: {
-    fontSize: 15,
-    fontFamily: 'Inter_500Medium',
-  },
-  centerControls: {
+    justifyContent: 'center',
     position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
+    left: 16,
+    zIndex: 30,
+  },
+  bottomContainer: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    zIndex: 10,
+  },
+  floatingInfoColumn: {
+    flex: 1,
+    marginRight: 16,
+    gap: 4,
+    paddingLeft: 4,
+  },
+  titleContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 48,
+    marginTop: 2,
+    marginBottom: 6,
   },
-  seekBtn: {
-    opacity: 0.85,
+  showTitle: {
+    color: '#fff',
+    fontSize: 17,
+    fontFamily: 'Inter_600SemiBold',
+    flexShrink: 1,
   },
-  playPauseBtn: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.3)',
+  titleChevron: {
+    marginLeft: 3,
+    opacity: 0.8,
   },
-  bottomControls: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    gap: 10,
+  descBlock: {
+    marginBottom: 8,
   },
-  progressContainer: {
-    gap: 6,
+  showDesc: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 12.5,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 17,
+  },
+  progressRow: {
+    marginTop: 4,
+    marginBottom: 21,
   },
   progressTrack: {
-    height: 3,
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    borderRadius: 3,
-    overflow: 'visible',
+    height: 4,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    borderRadius: 2,
+    overflow: 'hidden',
   },
   progressFill: {
     position: 'absolute',
-    height: 3,
-    backgroundColor: '#FF2E55',
-    borderRadius: 3,
+    left: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: '#ffffff',
+    borderRadius: 2,
   },
-  progressThumb: {
+  actionColumn: {
+    width: 50,
+    alignItems: 'center',
+    gap: 16,
+    zIndex: 12,
+  },
+  actionBtn: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  iconCircle: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  actionLabel: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 10.5,
+    fontFamily: 'Inter_600SemiBold',
+    textAlign: 'center',
+  },
+  playOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.15)',
+  },
+  playOverlayCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  heartBurst: {
     position: 'absolute',
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: '#FF2E55',
-    top: -4.5,
-    marginLeft: -6,
+    alignSelf: 'center',
+    top: '35%',
   },
-  progressLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  playingBottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 52,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    borderTopWidth: 0.8,
+    borderTopColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 25,
   },
-  progressTime: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
+  playingProgressTrack: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: 'rgba(255,255,255,0.2)',
   },
-  bottomRow: {
+  playingProgressFill: {
+    height: '100%',
+    backgroundColor: '#ffffff',
+  },
+  playingEpisodesBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginTop: 4,
   },
-  nextBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  nextBtnText: {
-    color: '#FF2E55',
-    fontSize: 14,
-    fontFamily: 'Inter_500Medium',
+  playingEpisodesText: {
+    color: '#FFB800',
+    fontSize: 12.8,
+    fontFamily: 'Inter_700Bold',
+    marginRight: 4,
+    letterSpacing: 0.3,
   },
 });
