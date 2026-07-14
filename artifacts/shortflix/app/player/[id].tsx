@@ -306,9 +306,11 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
 
   const handleShare = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const shared = await shareDrama(drama.title, drama.id);
-    if (!shared) {
-      Alert.alert('Share', `Link ready: https://somplay.app/drama/${drama.id}`);
+    const result = await shareDrama(drama.title, drama.id);
+    if (result === 'copied') {
+      Alert.alert('Link copied', 'Share link copied — paste it anywhere to send this series.');
+    } else if (result === 'failed') {
+      Alert.alert('Share', 'Couldn’t open share. Try again in a moment.');
     }
   }, [drama.id, drama.title]);
 
@@ -346,15 +348,23 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
           />
         )}
 
-        {/* Exit Chevron Button at Top Left (Only when paused) */}
         {!isPlaying && (
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={[styles.backButton, { top: topPad + 12 }]}
-            activeOpacity={0.8}
-          >
-            <Feather name="chevron-left" size={26} color="#fff" />
-          </TouchableOpacity>
+          <View style={[styles.topRow, { paddingTop: topPad + 12 }]} pointerEvents="box-none">
+            <TouchableOpacity
+              onPress={() => router.back()}
+              style={styles.backButton}
+              activeOpacity={0.8}
+            >
+              <Feather name="chevron-left" size={26} color="#fff" />
+            </TouchableOpacity>
+
+            <View style={styles.playsMeta} pointerEvents="none">
+              <Ionicons name="play" size={11} color="rgba(255,255,255,0.75)" />
+              <Text style={styles.playsCount}>
+                EP {episode.episodeNumber}  ·  {episode.views} plays
+              </Text>
+            </View>
+          </View>
         )}
 
         {/* HUD Bottom Content Area */}
@@ -619,6 +629,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
     overflow: 'hidden',
   },
+  topRow: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+  },
   backButton: {
     width: 42,
     height: 42,
@@ -628,9 +648,21 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'absolute',
-    left: 16,
-    zIndex: 30,
+  },
+  playsMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  playsCount: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: 'Inter_600SemiBold',
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+    includeFontPadding: false,
   },
   bottomContainer: {
     position: 'absolute',

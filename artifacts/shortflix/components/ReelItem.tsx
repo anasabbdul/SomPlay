@@ -45,8 +45,10 @@ function formatCount(n: number): string {
 }
 
 /** Film-discovery reel. Episodes live only in Watch Full Series / player. */
+const WATCH_REWARD_SECONDS = 10;
+
 export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) {
-  const { drama, likes: initialLikes } = data;
+  const { drama, likes: initialLikes, hashtags } = data;
   const insets = useSafeAreaInsets();
   const {
     isFavorite,
@@ -54,6 +56,8 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
     getProgress,
     isLiked: isDramaLiked,
     toggleLike,
+    claimWatchReward,
+    hasWatchReward,
   } = useApp();
 
   const liked = isDramaLiked(drama.id);
@@ -76,8 +80,11 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
 
   const lastTap = useRef(0);
   const wifiPrompted = useRef(false);
+  const watchSeconds = useRef(0);
+  const rewardPrompted = useRef(false);
   const saved = isFavorite(drama.id);
   const videoSource = prefs.videoSource;
+  const watchRewardKey = `plays:${drama.id}`;
 
   useEffect(() => {
     setIsLiked(liked);
@@ -90,7 +97,41 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
 
   useEffect(() => {
     setHasError(false);
+    watchSeconds.current = 0;
+    rewardPrompted.current = false;
   }, [drama.id]);
+
+  useEffect(() => {
+    let intervalId: ReturnType<typeof setInterval> | undefined;
+    if (isActive && isPlaying && !wifiBlocked && !hasError) {
+      intervalId = setInterval(() => {
+        watchSeconds.current += 1;
+        if (
+          watchSeconds.current >= WATCH_REWARD_SECONDS &&
+          !rewardPrompted.current &&
+          !hasWatchReward(watchRewardKey)
+        ) {
+          rewardPrompted.current = true;
+          const result = claimWatchReward(watchRewardKey);
+          if (result.ok) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            Alert.alert('Coins earned', `+${result.amount} coins for watching this trailer.`);
+          }
+        }
+      }, 1000);
+    }
+    return () => {
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [
+    isActive,
+    isPlaying,
+    wifiBlocked,
+    hasError,
+    watchRewardKey,
+    claimWatchReward,
+    hasWatchReward,
+  ]);
 
   const player = useVideoPlayer(videoSource, (playerInstance) => {
     playerInstance.loop = true;
@@ -259,9 +300,11 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
 
   const handleShare = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const shared = await shareDrama(drama.title, drama.id);
-    if (!shared) {
-      Alert.alert('Share', `Link ready: https://somplay.app/drama/${drama.id}`);
+    const result = await shareDrama(drama.title, drama.id);
+    if (result === 'copied') {
+      Alert.alert('Link copied', 'Share link copied — paste it anywhere to send this series.');
+    } else if (result === 'failed') {
+      Alert.alert('Share', 'Couldn’t open share. Try again in a moment.');
     }
   }, [drama.id, drama.title]);
 
@@ -322,8 +365,10 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
         )}
 
         <View style={[styles.topRow, { paddingTop: topPad + 12 }]} pointerEvents="box-none">
-          <View style={styles.topLeft}>
-            <Text style={styles.logoPlays}>SomPlay</Text>
+          <Text style={styles.logoPlays}>SomPlay</Text>
+          <View style={styles.playsMeta}>
+            <Ionicons name="play" size={11} color="rgba(255,255,255,0.75)" />
+            <Text style={styles.playsCount}>{drama.views} plays</Text>
           </View>
         </View>
 
@@ -356,6 +401,12 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
             </TouchableOpacity>
 
             <Text style={styles.filmMeta}>{filmMeta}</Text>
+
+            {hashtags.length > 0 && (
+              <Text style={styles.hashtagRow} numberOfLines={1}>
+                {hashtags.map((tag) => `#${tag}`).join('  ')}
+              </Text>
+            )}
 
             <TouchableOpacity
               onPress={() => setIsDescExpanded(!isDescExpanded)}
@@ -492,13 +543,25 @@ const styles = StyleSheet.create({
   logoPlays: {
     color: '#fff',
     fontSize: 20,
+    lineHeight: 22,
     fontFamily: 'Inter_700Bold',
     letterSpacing: -0.5,
+    includeFontPadding: false,
   },
-  topLeft: {
+  playsMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
+  },
+  playsCount: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 12,
+    lineHeight: 22,
+    fontFamily: 'Inter_600SemiBold',
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+    includeFontPadding: false,
   },
   wifiGate: {
     ...StyleSheet.absoluteFillObject,
@@ -588,6 +651,13 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontFamily: 'Inter_500Medium',
     marginBottom: 2,
+  },
+  hashtagRow: {
+    color: 'rgba(255,184,0,0.9)',
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    marginBottom: 4,
+    letterSpacing: 0.1,
   },
   descBlock: {
     gap: 2,

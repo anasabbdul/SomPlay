@@ -24,6 +24,8 @@ export interface Episode {
   title: string;
   duration: string;
   isLocked: boolean;
+  /** Per-episode plays (not series total). */
+  views: string;
 }
 
 export interface HomeSection {
@@ -251,6 +253,38 @@ export const DRAMAS: Drama[] = [
   },
 ];
 
+function parseSeriesViews(views: string): number {
+  const n = parseFloat(views);
+  if (Number.isNaN(n)) return 0;
+  const upper = views.toUpperCase();
+  if (upper.includes('M')) return Math.round(n * 1_000_000);
+  if (upper.includes('K')) return Math.round(n * 1_000);
+  return Math.round(n);
+}
+
+function formatPlays(n: number): string {
+  if (n >= 1_000_000) {
+    const v = n / 1_000_000;
+    return `${v >= 10 ? v.toFixed(0) : v.toFixed(1)}M`;
+  }
+  if (n >= 1_000) {
+    const v = n / 1_000;
+    return `${v >= 10 ? v.toFixed(0) : v.toFixed(1)}K`;
+  }
+  return String(Math.max(0, Math.round(n)));
+}
+
+/** Stable per-episode plays derived from series total (EP1 highest, later eps lower). */
+export function getEpisodeViews(dramaId: string, episodeNumber: number): string {
+  const drama = DRAMAS.find((d) => d.id === dramaId);
+  if (!drama) return '0';
+  const total = parseSeriesViews(drama.views);
+  const seed = dramaId.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const jitter = 1 + (((seed + episodeNumber * 17) % 11) - 5) * 0.025;
+  const share = 0.11 * Math.pow(0.9, episodeNumber - 1);
+  return formatPlays(Math.max(1_200, Math.round(total * share * jitter)));
+}
+
 export function getEpisodes(dramaId: string): Episode[] {
   const drama = DRAMAS.find((d) => d.id === dramaId);
   if (!drama) return [];
@@ -262,6 +296,7 @@ export function getEpisodes(dramaId: string): Episode[] {
     title: getEpisodeTitle(i + 1),
     duration: drama.episodeDuration,
     isLocked: i >= 10,
+    views: getEpisodeViews(dramaId, i + 1),
   }));
 }
 

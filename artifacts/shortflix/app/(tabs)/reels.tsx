@@ -12,15 +12,32 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import ReelItem from '@/components/ReelItem';
 import { DRAMAS } from '@/constants/data';
-import type { ReelData } from '@/constants/data';
+import type { Drama, ReelData } from '@/constants/data';
+
+function parseViews(views: string): number {
+  const n = parseFloat(views);
+  if (Number.isNaN(n)) return 0;
+  if (views.toUpperCase().includes('M')) return Math.round(n * 1_000_000);
+  if (views.toUpperCase().includes('K')) return Math.round(n * 1_000);
+  return Math.round(n);
+}
+
+/** Stable per drama — derived from plays so counts don't reshuffle on launch. */
+function stableLikes(drama: Drama): number {
+  return Math.max(2_400, Math.round(parseViews(drama.views) * 0.085));
+}
+
+function stableShares(drama: Drama): number {
+  return Math.max(320, Math.round(parseViews(drama.views) * 0.012));
+}
 
 /** One reel per film — Plays is film discovery, not episode browsing. */
 function buildFeed(): ReelData[] {
   return DRAMAS.map((drama) => ({
     id: drama.id,
     drama,
-    likes: Math.floor(Math.random() * 900000) + 50000,
-    shares: Math.floor(Math.random() * 50000) + 2000,
+    likes: stableLikes(drama),
+    shares: stableShares(drama),
     hashtags: drama.tags.slice(0, 3).map((t) => t.replace(/\s+/g, '')),
     creator: `@${drama.cast[0]?.split(' ')[1]?.toLowerCase() ?? 'somplay'}`,
   }));
