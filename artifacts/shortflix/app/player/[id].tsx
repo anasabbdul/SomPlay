@@ -33,9 +33,10 @@ import { DRAMAS, getEpisodes } from '@/constants/data';
 import type { Drama, Episode } from '@/constants/data';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
-import { usePlaybackPrefs } from '@/hooks/usePlaybackPrefs';
-import EpisodeDrawer from '@/components/EpisodeDrawer';
+import SeekableProgressBar from '@/components/SeekableProgressBar';
 import VideoErrorOverlay from '@/components/VideoErrorOverlay';
+import EpisodeDrawer from '@/components/EpisodeDrawer';
+import { usePlaybackPrefs } from '@/hooks/usePlaybackPrefs';
 import { shareDrama } from '@/utils/share';
 import { promptEpisodeUnlock } from '@/utils/unlock';
 
@@ -55,9 +56,18 @@ interface PlayerReelItemProps {
   itemHeight: number;
   episodes: Episode[];
   onOpenEpisodes: (ep: Episode) => void;
+  onSeekInteractionChange?: (active: boolean) => void;
 }
 
-function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpenEpisodes }: PlayerReelItemProps) {
+function PlayerReelItem({
+  drama,
+  episode,
+  isActive,
+  itemHeight,
+  episodes,
+  onOpenEpisodes,
+  onSeekInteractionChange,
+}: PlayerReelItemProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const {
@@ -80,6 +90,8 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
   const [isLiked, setIsLiked] = useState(liked);
   const [progress, setProgress] = useState(0);
   const [hasError, setHasError] = useState(false);
+  const [isSeeking, setIsSeeking] = useState(false);
+  const [duration, setDuration] = useState(0);
 
   const heartScale = useSharedValue(0);
   const heartOpacity = useSharedValue(0);
@@ -208,11 +220,12 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
   // Robust Interval Progress Poller + persistence
   useEffect(() => {
     let intervalId: ReturnType<typeof setInterval> | undefined;
-    if (isActive && isPlaying && unlocked) {
+    if (isActive && isPlaying && unlocked && !isSeeking) {
       intervalId = setInterval(() => {
         const dur = player.duration;
         if (dur > 0) {
           const ratio = player.currentTime / dur;
+          setDuration(dur);
           setProgress(ratio);
           progressRef.current = ratio;
         }
@@ -221,7 +234,7 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
     return () => {
       if (intervalId) clearInterval(intervalId);
     };
-  }, [isActive, isPlaying, player, unlocked]);
+  }, [isActive, isPlaying, player, unlocked, isSeeking]);
 
   useEffect(() => {
     if (!isActive || !unlocked) return;
@@ -237,6 +250,22 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
       }
     };
   }, [isActive, unlocked, drama.id, episode.episodeNumber, updateProgress]);
+
+  const handleSeek = useCallback(
+    (ratio: number) => {
+      if (!unlocked) return;
+      const dur = player.duration;
+      if (!(dur > 0)) return;
+      try {
+        player.currentTime = ratio * dur;
+      } catch {
+        /* ignore */
+      }
+      setProgress(ratio);
+      progressRef.current = ratio;
+    },
+    [player, unlocked],
+  );
 
   const heartStyle = useAnimatedStyle(() => ({
     transform: [{ scale: heartScale.value }],
@@ -468,10 +497,27 @@ function PlayerReelItem({ drama, episode, isActive, itemHeight, episodes, onOpen
 
       {/* Episodes Quick Bar */}
       <BlurView intensity={25} tint="dark" style={[styles.playingBottomBar, { bottom: 0, height: 52 + bottomPad, paddingBottom: bottomPad }]}>
-        {/* Progress Line on top of the bar */}
-        <View style={styles.playingProgressTrack}>
-          <View style={[styles.playingProgressFill, { width: `${progress * 100}%` }]} />
-        </View>
+        {/* Progress Line on top of the bar — hold & drag to seek */}
+        <SeekableProgressBar
+          progress={progress}
+          duration={duration > 0 ? duration : player.duration || 0}
+          onSeek={handleSeek}
+          onSeekStart={() => {
+            setIsSeeking(true);
+            onSeekInteractionChange?.(true);
+          }}
+          onSeekEnd={(ratio) => {
+            setIsSeeking(false);
+            onSeekInteractionChange?.(false);
+            if (ratio > 0.01) {
+              updateProgress(drama.id, episode.episodeNumber, ratio);
+            }
+          }}
+          trackColor="rgba(255,255,255,0.2)"
+          trackHeight={3}
+          hitSlopHeight={24}
+          style={styles.playingProgressHit}
+        />
 
         {/* Centered Episodes Button */}
         <TouchableOpacity
@@ -501,6 +547,7 @@ export default function PlayerScreen() {
 
   const [currentIndex, setCurrentIndex] = useState(epNum - 1);
   const [showEpisodes, setShowEpisodes] = useState(false);
+  const [isScrubbing, setIsScrubbing] = useState(false);
 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 50 });
   const onViewableItemsChanged = useCallback(
@@ -511,6 +558,19 @@ export default function PlayerScreen() {
     },
     [],
   );
+
+  const handleSeekInteractionChange = useCallback((active: boolean) => {
+    setIsScrubbing(active);
+    // Lock native scroll immediately — don't wait for React re-render
+    const list = flatListRef.current as unknown as {
+      getNativeScrollRef?: () => { setNativeProps?: (p: object) => void };
+      setNativeProps?: (p: object) => void;
+    } | null;
+    const native =
+      list?.getNativeScrollRef?.() ??
+      list;
+    native?.setNativeProps?.({ scrollEnabled: !active });
+  }, []);
 
   const handleEpisodeSelect = (ep: Episode) => {
     setShowEpisodes(false);
@@ -532,10 +592,11 @@ export default function PlayerScreen() {
           itemHeight={screenHeight}
           episodes={episodes}
           onOpenEpisodes={() => setShowEpisodes(true)}
+          onSeekInteractionChange={handleSeekInteractionChange}
         />
       );
     },
-    [currentIndex, screenHeight, drama, episodes],
+    [currentIndex, screenHeight, drama, episodes, handleSeekInteractionChange],
   );
 
   const getItemLayout = useCallback(
@@ -566,6 +627,7 @@ export default function PlayerScreen() {
         decelerationRate="fast"
         showsVerticalScrollIndicator={false}
         disableIntervalMomentum
+        scrollEnabled={!isScrubbing}
         viewabilityConfig={viewabilityConfig.current}
         onViewableItemsChanged={onViewableItemsChanged}
         initialScrollIndex={epNum - 1}
@@ -780,17 +842,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 25,
   },
-  playingProgressTrack: {
+  playingProgressHit: {
     position: 'absolute',
-    top: 0,
+    top: -10,
     left: 0,
     right: 0,
-    height: 3,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-  },
-  playingProgressFill: {
-    height: '100%',
-    backgroundColor: '#ffffff',
+    zIndex: 30,
   },
   playingEpisodesBtn: {
     flexDirection: 'row',

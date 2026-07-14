@@ -50,6 +50,7 @@ export default function ReelsScreen() {
   const insets = useSafeAreaInsets();
   const [isFocused, setIsFocused] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [isScrubbing, setIsScrubbing] = useState(false);
   const flatListRef = useRef<FlatList<ReelData>>(null);
 
   useFocusEffect(
@@ -74,15 +75,29 @@ export default function ReelsScreen() {
     [],
   );
 
+  const handleSeekInteractionChange = useCallback((active: boolean) => {
+    setIsScrubbing(active);
+    // Lock native scroll immediately — don't wait for React re-render
+    const list = flatListRef.current as unknown as {
+      getNativeScrollRef?: () => { setNativeProps?: (p: object) => void };
+      setNativeProps?: (p: object) => void;
+    } | null;
+    const native =
+      list?.getNativeScrollRef?.() ??
+      list;
+    native?.setNativeProps?.({ scrollEnabled: !active });
+  }, []);
+
   const renderItem = useCallback(
     ({ item, index }: ListRenderItemInfo<ReelData>) => (
       <ReelItem
         data={item}
         isActive={isFocused && index === currentIndex}
         itemHeight={itemHeight}
+        onSeekInteractionChange={handleSeekInteractionChange}
       />
     ),
-    [currentIndex, itemHeight, isFocused],
+    [currentIndex, itemHeight, isFocused, handleSeekInteractionChange],
   );
 
   const getItemLayout = useCallback(
@@ -111,6 +126,7 @@ export default function ReelsScreen() {
         decelerationRate="fast"
         showsVerticalScrollIndicator={false}
         disableIntervalMomentum
+        scrollEnabled={!isScrubbing}
         viewabilityConfig={viewabilityConfig.current}
         onViewableItemsChanged={onViewableItemsChanged}
         maxToRenderPerBatch={3}

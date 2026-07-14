@@ -28,6 +28,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 
 import { useApp } from '@/context/AppContext';
 import type { ReelData } from '@/constants/data';
+import SeekableProgressBar from '@/components/SeekableProgressBar';
 import VideoErrorOverlay from '@/components/VideoErrorOverlay';
 import { usePlaybackPrefs } from '@/hooks/usePlaybackPrefs';
 import { shareDrama } from '@/utils/share';
@@ -36,6 +37,8 @@ interface ReelItemProps {
   data: ReelData;
   isActive: boolean;
   itemHeight: number;
+  /** Locks parent FlatList scroll while scrubbing. */
+  onSeekInteractionChange?: (active: boolean) => void;
 }
 
 function formatCount(n: number): string {
@@ -47,7 +50,12 @@ function formatCount(n: number): string {
 /** Film-discovery reel. Episodes live only in Watch Full Series / player. */
 const WATCH_REWARD_SECONDS = 10;
 
-export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) {
+export default function ReelItem({
+  data,
+  isActive,
+  itemHeight,
+  onSeekInteractionChange,
+}: ReelItemProps) {
   const { drama, likes: initialLikes, hashtags } = data;
   const insets = useSafeAreaInsets();
   const {
@@ -71,6 +79,8 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
   const [hasError, setHasError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const [wifiBlocked, setWifiBlocked] = useState(false);
+  const [isSeeking, setIsSeeking] = useState(false);
+  const [duration, setDuration] = useState(0);
 
   const heartScale = useSharedValue(0);
   const heartOpacity = useSharedValue(0);
@@ -208,10 +218,11 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
 
   useEffect(() => {
     let intervalId: ReturnType<typeof setInterval> | undefined;
-    if (isActive && isPlaying) {
+    if (isActive && isPlaying && !isSeeking) {
       intervalId = setInterval(() => {
         const dur = player.duration;
         if (dur > 0) {
+          setDuration(dur);
           setProgress(player.currentTime / dur);
         }
       }, 250);
@@ -219,7 +230,21 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
     return () => {
       if (intervalId) clearInterval(intervalId);
     };
-  }, [isActive, isPlaying, player]);
+  }, [isActive, isPlaying, player, isSeeking]);
+
+  const handleSeek = useCallback(
+    (ratio: number) => {
+      const dur = player.duration;
+      if (!(dur > 0)) return;
+      try {
+        player.currentTime = ratio * dur;
+      } catch {
+        /* ignore seek while player recycling */
+      }
+      setProgress(ratio);
+    },
+    [player],
+  );
 
   const heartStyle = useAnimatedStyle(() => ({
     transform: [{ scale: heartScale.value }],
@@ -424,9 +449,21 @@ export default function ReelItem({ data, isActive, itemHeight }: ReelItemProps) 
             </TouchableOpacity>
 
             <View style={styles.progressRow}>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
-              </View>
+              <SeekableProgressBar
+                progress={progress}
+                duration={duration > 0 ? duration : player.duration || 0}
+                onSeek={handleSeek}
+                onSeekStart={() => {
+                  setIsSeeking(true);
+                  onSeekInteractionChange?.(true);
+                }}
+                onSeekEnd={() => {
+                  setIsSeeking(false);
+                  onSeekInteractionChange?.(false);
+                }}
+                trackHeight={3}
+                hitSlopHeight={28}
+              />
             </View>
           </View>
 
@@ -677,21 +714,7 @@ const styles = StyleSheet.create({
   },
   progressRow: {
     marginTop: 4,
-    marginBottom: 21,
-  },
-  progressTrack: {
-    height: 4,
-    backgroundColor: 'rgba(255,255,255,0.3)',
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    backgroundColor: '#ffffff',
-    borderRadius: 2,
+    marginBottom: 14,
   },
   actionColumn: {
     width: 50,
