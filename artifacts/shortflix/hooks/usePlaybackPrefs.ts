@@ -16,12 +16,10 @@ export function usePlaybackPrefs(dramaId: string) {
     });
 
     const qualityLabel = dataSaver
-      ? 'Data Saver · 480p'
+      ? 'Data Saver · local'
       : settings.streamQuality === 'high'
-        ? settings.downloadResolution === '1080p'
-          ? '1080p'
-          : '720p'
-        : '720p';
+        ? `HD · preferred ${settings.downloadResolution}`
+        : 'SD · preferred';
 
     return {
       videoSource,

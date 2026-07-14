@@ -17,12 +17,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
-import { markWelcomePending } from '@/components/OnboardingModal';
+import { useI18n } from '@/hooks/useI18n';
+import { goHomeAfterAuth } from '@/utils/welcomeOnboarding';
 
 export default function AuthScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { login } = useApp();
+  const { t } = useI18n();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
@@ -36,7 +38,7 @@ export default function AuthScreen() {
   const handleSubmit = async () => {
     setError('');
     if (!email.trim() || !password.trim()) {
-      setError('Please fill in all fields.');
+      setError(t('fillAllFields'));
       return;
     }
     if (mode === 'register' && !name.trim()) {
@@ -52,10 +54,9 @@ export default function AuthScreen() {
       email: email.trim(),
       isPremium: false,
     });
-    await markWelcomePending();
     setLoading(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    router.replace('/');
+    await goHomeAfterAuth();
   };
 
   const handleSocialLogin = async (provider: 'google' | 'apple') => {
@@ -73,11 +74,10 @@ export default function AuthScreen() {
       isPremium: false,
       avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(label)}&background=${provider === 'google' ? '4285F4' : '000000'}&color=fff`,
     });
-    await markWelcomePending();
     setLoading(false);
     setSocialLoading(null);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    router.replace('/');
+    await goHomeAfterAuth();
   };
 
   const handleGuestMode = () => {
@@ -111,12 +111,12 @@ export default function AuthScreen() {
           </View>
 
           <Text style={[styles.headline, { color: colors.foreground }]}>
-            {mode === 'login' ? 'Welcome back' : 'Create account'}
+            {mode === 'login' ? t('welcomeBack') : t('createAccount')}
           </Text>
           <Text style={[styles.subline, { color: colors.mutedForeground }]}>
             {mode === 'login'
-              ? 'Sign in to continue watching'
-              : 'Join millions of drama fans'}
+              ? t('signIn')
+              : t('joinSomPlay')}
           </Text>
 
           <View style={styles.tabs}>

@@ -43,18 +43,22 @@ export default function SettingsScreen() {
   } = useApp();
 
   const handleClearCache = () => {
-    Alert.alert('Clear Cache', 'Remove temp files and local watch-history cache?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Clear',
-        style: 'destructive',
-        onPress: async () => {
-          await clearCache();
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          Alert.alert('Done', 'Cache and watch history cleared.');
+    Alert.alert(
+      'Clear watch history',
+      'This clears continue watching and watch history on this device. It does not delete app install files.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear',
+          style: 'destructive',
+          onPress: async () => {
+            await clearCache();
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            Alert.alert('Done', 'Watch history cleared.');
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   const handlePlaybackHistory = () => {
@@ -162,7 +166,9 @@ export default function SettingsScreen() {
           <View style={styles.settingRow}>
             <View style={styles.settingLeft}>
               <Text style={styles.settingLabel}>Cellular Streaming</Text>
-              <Text style={styles.settingSubLabel}>Allow video streaming on cellular networks</Text>
+              <Text style={styles.settingSubLabel}>
+                When off, Plays & Player ask before continuing (demo — local clip still used)
+              </Text>
             </View>
             <Switch
               value={!settings.wifiOnlyStream}
@@ -178,7 +184,9 @@ export default function SettingsScreen() {
           <View style={styles.settingRow}>
             <View style={styles.settingLeft}>
               <Text style={styles.settingLabel}>{t('dataSaver')}</Text>
-              <Text style={styles.settingSubLabel}>Automatically adjust quality on slow networks</Text>
+              <Text style={styles.settingSubLabel}>
+                Starts muted and prefers the lighter local demo clip
+              </Text>
             </View>
             <Switch
               value={settings.dataSaver}
@@ -194,7 +202,9 @@ export default function SettingsScreen() {
           <View style={styles.settingRow}>
             <View style={styles.settingLeft}>
               <Text style={styles.settingLabel}>{t('streamQuality')}</Text>
-              <Text style={styles.settingSubLabel}>Preferred resolution for video playback</Text>
+              <Text style={styles.settingSubLabel}>
+                Preference label only — this demo ships one local video
+              </Text>
             </View>
             <View style={styles.qualityContainer}>
               <TouchableOpacity
@@ -251,7 +261,9 @@ export default function SettingsScreen() {
           <View style={styles.settingRow}>
             <View style={styles.settingLeft}>
               <Text style={styles.settingLabel}>{t('wifiOnlyDownloads')}</Text>
-              <Text style={styles.settingSubLabel}>Download episodes only when connected to Wi-Fi</Text>
+              <Text style={styles.settingSubLabel}>
+                Queues saves as Wi‑Fi-only in this demo (no real offline files yet)
+              </Text>
             </View>
             <Switch
               value={settings.wifiOnlyDownload}
@@ -271,7 +283,7 @@ export default function SettingsScreen() {
           >
             <View style={styles.settingLeft}>
               <Text style={styles.settingLabel}>Download Resolution</Text>
-              <Text style={styles.settingSubLabel}>Select file size quality for offline video</Text>
+              <Text style={styles.settingSubLabel}>Saved preference for a future offline build</Text>
             </View>
             <View style={styles.settingRight}>
               <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
@@ -301,13 +313,43 @@ export default function SettingsScreen() {
           <View style={styles.settingRow}>
             <View style={styles.settingLeft}>
               <Text style={styles.settingLabel}>Push Notifications</Text>
-              <Text style={styles.settingSubLabel}>Receive alerts for new episode updates</Text>
+              <Text style={styles.settingSubLabel}>
+                Preference only — device push isn’t wired in this demo
+              </Text>
             </View>
             <Switch
               value={settings.notifications}
               onValueChange={(val) => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 updateSettings({ notifications: val });
+                if (val) {
+                  Alert.alert(
+                    'Notifications preference saved',
+                    'In-app alerts still work. System push will need a later build.',
+                  );
+                }
+              }}
+              trackColor={{ false: '#333', true: colors.primary }}
+              thumbColor={Platform.OS === 'android' ? '#fff' : undefined}
+            />
+          </View>
+
+          <View style={styles.settingRow}>
+            <View style={styles.settingLeft}>
+              <Text style={styles.settingLabel}>App Lock (Face ID)</Text>
+              <Text style={styles.settingSubLabel}>
+                Preference saved — Face ID / Touch ID isn’t available in this demo
+              </Text>
+            </View>
+            <Switch
+              value={settings.faceId}
+              onValueChange={(val) => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                updateSettings({ faceId: val });
+                Alert.alert(
+                  val ? 'App Lock preferred' : 'App Lock off',
+                  'Biometric unlock isn’t built into this demo yet. Your choice is stored locally.',
+                );
               }}
               trackColor={{ false: '#333', true: colors.primary }}
               thumbColor={Platform.OS === 'android' ? '#fff' : undefined}
@@ -320,8 +362,8 @@ export default function SettingsScreen() {
 
           <TouchableOpacity onPress={handleClearCache} style={styles.settingRow} activeOpacity={0.8}>
             <View style={styles.settingLeft}>
-              <Text style={styles.settingLabel}>Clear Cache</Text>
-              <Text style={styles.settingSubLabel}>Remove temp files & local watch cache</Text>
+              <Text style={styles.settingLabel}>Clear Watch History</Text>
+              <Text style={styles.settingSubLabel}>Clears continue watching & watch history</Text>
             </View>
             <View style={styles.settingRight}>
               <Feather name="chevron-right" size={15} color="rgba(255,255,255,0.2)" />

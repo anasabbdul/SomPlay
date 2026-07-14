@@ -1,7 +1,7 @@
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -37,6 +37,7 @@ import SeekableProgressBar from '@/components/SeekableProgressBar';
 import VideoErrorOverlay from '@/components/VideoErrorOverlay';
 import EpisodeDrawer from '@/components/EpisodeDrawer';
 import { usePlaybackPrefs } from '@/hooks/usePlaybackPrefs';
+import { useI18n } from '@/hooks/useI18n';
 import { shareDrama } from '@/utils/share';
 import { promptEpisodeUnlock } from '@/utils/unlock';
 
@@ -54,6 +55,7 @@ interface PlayerReelItemProps {
   episode: Episode;
   isActive: boolean;
   itemHeight: number;
+  itemWidth: number;
   episodes: Episode[];
   onOpenEpisodes: (ep: Episode) => void;
   onSeekInteractionChange?: (active: boolean) => void;
@@ -64,6 +66,7 @@ function PlayerReelItem({
   episode,
   isActive,
   itemHeight,
+  itemWidth,
   episodes,
   onOpenEpisodes,
   onSeekInteractionChange,
@@ -82,12 +85,23 @@ function PlayerReelItem({
     coins,
   } = useApp();
   const prefs = usePlaybackPrefs(drama.id);
+  const { t } = useI18n();
 
   const liked = isDramaLiked(drama.id);
+  const stableLikes = Math.max(
+    1200,
+    Math.round(
+      (parseFloat(drama.views) || 1) *
+        (drama.views.toUpperCase().includes('M') ? 1_000_000 : drama.views.toUpperCase().includes('K') ? 1_000 : 1) *
+        0.08,
+    ),
+  );
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(prefs.startMuted);
-  const [likesCount, setLikesCount] = useState((Math.floor(Math.random() * 80000) + 12000) + (liked ? 1 : 0));
+  const [likesCount, setLikesCount] = useState(stableLikes + (liked ? 1 : 0));
   const [isLiked, setIsLiked] = useState(liked);
+  const [wifiBlocked, setWifiBlocked] = useState(false);
+  const wifiPrompted = useRef(false);
   const [progress, setProgress] = useState(0);
   const [hasError, setHasError] = useState(false);
   const [isSeeking, setIsSeeking] = useState(false);
@@ -117,7 +131,7 @@ function PlayerReelItem({
   const player = useVideoPlayer(videoSource, (playerInstance) => {
     playerInstance.loop = true;
     playerInstance.muted = isMuted;
-    playerInstance.play();
+    // Don't auto-play here — the isActive effect owns play/pause
   });
 
   useEffect(() => {
@@ -132,6 +146,26 @@ function PlayerReelItem({
     return () => sub.remove();
   }, [player]);
 
+  const askUnlock = useCallback(() => {
+    player.pause();
+    setIsPlaying(false);
+    promptEpisodeUnlock({
+      episodeId: episode.id,
+      isLocked: episode.isLocked,
+      title: `EP ${episode.episodeNumber} locked`,
+      coins,
+      unlockEpisodeWithCoins,
+      onUnlocked: () => {
+        setIsPlaying(true);
+        try {
+          player.play();
+        } catch {
+          /* recycled */
+        }
+      },
+    });
+  }, [player, episode.id, episode.isLocked, episode.episodeNumber, coins, unlockEpisodeWithCoins]);
+
   // Block locked episodes for non-premium users (offer coin unlock)
   useEffect(() => {
     if (unlocked) {
@@ -140,38 +174,90 @@ function PlayerReelItem({
     }
     if (isActive && !unlocked && !lockPrompted.current) {
       lockPrompted.current = true;
-      player.pause();
-      setIsPlaying(false);
-      promptEpisodeUnlock({
-        episodeId: episode.id,
-        isLocked: episode.isLocked,
-        title: `EP ${episode.episodeNumber} locked`,
-        coins,
-        unlockEpisodeWithCoins,
-        onUnlocked: () => {
-          setIsPlaying(true);
-          player.play();
-        },
-      });
+      askUnlock();
     }
-  }, [isActive, unlocked, player, episode.id, episode.isLocked, episode.episodeNumber, coins, unlockEpisodeWithCoins]);
+  }, [isActive, unlocked, askUnlock]);
 
-  // Pause / Play based on viewable status
+  // Wi‑Fi-only preference: demo app uses local video, so we warn once instead of hard-blocking.
   useEffect(() => {
-    if (!unlocked || hasError) {
+    if (!prefs.wifiOnlyStream || !isActive || wifiPrompted.current) return;
+    wifiPrompted.current = true;
+    setWifiBlocked(true);
+    setIsPlaying(false);
+    try {
       player.pause();
+    } catch {
+      /* recycled */
+    }
+    Alert.alert(
+      'Wi‑Fi only is on',
+      'Cellular streaming is off in Settings. This demo still plays a local clip — continue, or turn cellular streaming back on.',
+      [
+        {
+          text: 'Keep paused',
+          style: 'cancel',
+        },
+        {
+          text: 'Continue anyway',
+          onPress: () => {
+            setWifiBlocked(false);
+            if (unlocked) {
+              setIsPlaying(true);
+              try {
+                player.play();
+              } catch {
+                /* recycled */
+              }
+            }
+          },
+        },
+      ],
+    );
+  }, [prefs.wifiOnlyStream, isActive, player, unlocked]);
+
+  // Pause / Play based on viewable status + screen focus
+  useEffect(() => {
+    if (!unlocked || hasError || wifiBlocked) {
+      try {
+        player.pause();
+      } catch {
+        /* recycled */
+      }
       return;
     }
     if (isActive) {
       if (isPlaying) {
-        player.play();
+        try {
+          player.play();
+        } catch {
+          /* recycled */
+        }
       } else {
-        player.pause();
+        try {
+          player.pause();
+        } catch {
+          /* recycled */
+        }
       }
     } else {
-      player.pause();
+      try {
+        player.pause();
+      } catch {
+        /* recycled */
+      }
     }
-  }, [isActive, isPlaying, player, unlocked, hasError]);
+  }, [isActive, isPlaying, player, unlocked, hasError, wifiBlocked]);
+
+  // Always stop audio/video if this instance unmounts (leaving player screen)
+  useEffect(() => {
+    return () => {
+      try {
+        player.pause();
+      } catch {
+        /* already released */
+      }
+    };
+  }, [player]);
 
   // Resume mid-episode once when this item becomes active
   useEffect(() => {
@@ -207,7 +293,9 @@ function PlayerReelItem({
   useEffect(() => {
     const endSubscription = player.addListener('playToEnd', () => {
       player.currentTime = 0;
-      player.play();
+      if (isActive && isPlaying && unlocked) {
+        player.play();
+      }
       setProgress(0);
       progressRef.current = 0;
       updateProgress(drama.id, episode.episodeNumber, 0.99);
@@ -215,7 +303,7 @@ function PlayerReelItem({
     return () => {
       endSubscription.remove();
     };
-  }, [player, drama.id, episode.episodeNumber, updateProgress]);
+  }, [player, drama.id, episode.episodeNumber, updateProgress, isActive, isPlaying, unlocked]);
 
   // Robust Interval Progress Poller + persistence
   useEffect(() => {
@@ -302,6 +390,13 @@ function PlayerReelItem({
       triggerLike();
       return;
     }
+    if (!unlocked) {
+      askUnlock();
+      return;
+    }
+    if (wifiBlocked) {
+      setWifiBlocked(false);
+    }
     setIsPlaying((p) => {
       const next = !p;
       if (next) {
@@ -319,7 +414,7 @@ function PlayerReelItem({
       );
       return next;
     });
-  }, [triggerLike, player]);
+  }, [triggerLike, player, unlocked, askUnlock, wifiBlocked]);
 
   const handleLikePress = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -347,26 +442,38 @@ function PlayerReelItem({
   const bottomPad = Platform.OS === 'web' ? insets.bottom : insets.bottom + 8;
 
   return (
-    <View style={[styles.itemContainer, { height: itemHeight }]}>
-      <Pressable onPress={handleTap} style={StyleSheet.absoluteFill}>
-        <VideoView
-          style={StyleSheet.absoluteFill}
-          player={player}
-          nativeControls={false}
-          contentFit="cover"
-        />
+    <View style={[styles.itemContainer, { height: itemHeight, width: itemWidth }]}>
+      <Pressable onPress={handleTap} style={styles.videoPressable}>
+        {/* Opaque black behind everything */}
+        <View style={styles.videoBase} pointerEvents="none" />
 
-        {/* Ambient Spot Vignettes */}
+        <View style={styles.videoClip}>
+          <VideoView
+            style={styles.videoBleed}
+            player={player}
+            nativeControls={false}
+            contentFit="cover"
+          />
+        </View>
+
         <LinearGradient
-          colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.8)']}
-          locations={[0, 0.4, 1]}
+          colors={['rgba(0,0,0,0.45)', 'transparent', 'rgba(0,0,0,0.85)']}
+          locations={[0, 0.42, 1]}
           style={StyleSheet.absoluteFill}
           pointerEvents="none"
         />
 
-        {hasError && (
+        {/* Wide solid side covers — hides VideoView / slide hairlines */}
+        <View style={styles.edgeMaskLeft} pointerEvents="none" />
+        <View style={styles.edgeMaskRight} pointerEvents="none" />
+
+        {hasError && unlocked && (
           <VideoErrorOverlay
             onRetry={() => {
+              if (!unlocked) {
+                askUnlock();
+                return;
+              }
               setHasError(false);
               try {
                 player.currentTime = 0;
@@ -375,6 +482,21 @@ function PlayerReelItem({
               setIsPlaying(true);
             }}
           />
+        )}
+
+        {!unlocked && (
+          <View style={styles.lockOverlay} pointerEvents="box-none">
+            <View style={styles.lockCard}>
+              <Feather name="lock" size={28} color="#FFB800" />
+              <Text style={styles.lockTitle}>Episode locked</Text>
+              <Text style={styles.lockBody}>
+                Unlock with coins or go VIP to watch this episode.
+              </Text>
+              <TouchableOpacity style={styles.lockBtn} onPress={askUnlock} activeOpacity={0.85}>
+                <Text style={styles.lockBtnText}>Unlock</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         )}
 
         {!isPlaying && (
@@ -449,7 +571,7 @@ function PlayerReelItem({
                     color={saved ? '#FFB800' : '#fff'}
                   />
                 }
-                label={saved ? "Saved" : "Save"}
+                label={saved ? t('saved') : t('save')}
                 active={saved}
                 activeColor="#FFB800"
               />
@@ -457,7 +579,7 @@ function PlayerReelItem({
               <ActionButton
                 onPress={handleShare}
                 icon={<Feather name="share-2" size={31} color="#fff" />}
-                label="Share"
+                label={t('share')}
               />
 
               <ActionButton
@@ -486,7 +608,7 @@ function PlayerReelItem({
         </Animated.View>
 
         {/* Play Icon Overlay when Paused */}
-        {!isPlaying && (
+        {!isPlaying && unlocked && !wifiBlocked && (
           <View style={styles.playOverlay} pointerEvents="none">
             <View style={styles.playOverlayCircle}>
               <Ionicons name="play" size={28} color="#fff" style={{ marginLeft: 3 }} />
@@ -538,8 +660,9 @@ function PlayerReelItem({
 // -------------------------------------------------------------
 export default function PlayerScreen() {
   const { id, episode } = useLocalSearchParams<{ id: string; episode?: string }>();
-  const { height: screenHeight } = useWindowDimensions();
+  const { height: screenHeight, width: screenWidth } = useWindowDimensions();
   const flatListRef = useRef<FlatList<Episode>>(null);
+  const { canAccessEpisode, unlockEpisodeWithCoins, coins } = useApp();
 
   const drama = DRAMAS.find((d) => d.id === id);
   const epNum = parseInt(episode ?? '1', 10);
@@ -548,6 +671,16 @@ export default function PlayerScreen() {
   const [currentIndex, setCurrentIndex] = useState(epNum - 1);
   const [showEpisodes, setShowEpisodes] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
+  const [isFocused, setIsFocused] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => {
+        setIsFocused(false);
+      };
+    }, []),
+  );
 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 50 });
   const onViewableItemsChanged = useCallback(
@@ -574,11 +707,21 @@ export default function PlayerScreen() {
 
   const handleEpisodeSelect = (ep: Episode) => {
     setShowEpisodes(false);
-    const idx = episodes.findIndex((e) => e.episodeNumber === ep.episodeNumber);
-    if (idx !== -1 && flatListRef.current) {
-      flatListRef.current.scrollToIndex({ index: idx, animated: false });
-      setCurrentIndex(idx);
-    }
+    const go = () => {
+      const idx = episodes.findIndex((e) => e.episodeNumber === ep.episodeNumber);
+      if (idx !== -1 && flatListRef.current) {
+        flatListRef.current.scrollToIndex({ index: idx, animated: false });
+        setCurrentIndex(idx);
+      }
+    };
+    promptEpisodeUnlock({
+      episodeId: ep.id,
+      isLocked: !canAccessEpisode(ep.isLocked, ep.id),
+      title: `EP ${ep.episodeNumber} locked`,
+      coins,
+      unlockEpisodeWithCoins,
+      onUnlocked: go,
+    });
   };
 
   const renderItem = useCallback(
@@ -588,15 +731,16 @@ export default function PlayerScreen() {
         <PlayerReelItem
           drama={drama}
           episode={item}
-          isActive={index === currentIndex}
+          isActive={isFocused && index === currentIndex}
           itemHeight={screenHeight}
+          itemWidth={screenWidth}
           episodes={episodes}
           onOpenEpisodes={() => setShowEpisodes(true)}
           onSeekInteractionChange={handleSeekInteractionChange}
         />
       );
     },
-    [currentIndex, screenHeight, drama, episodes, handleSeekInteractionChange],
+    [currentIndex, screenHeight, screenWidth, drama, episodes, handleSeekInteractionChange, isFocused],
   );
 
   const getItemLayout = useCallback(
@@ -613,10 +757,10 @@ export default function PlayerScreen() {
   if (!drama) return null;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { width: screenWidth }]}>
       <FlatList
         ref={flatListRef}
-        style={styles.list}
+        style={[styles.list, { width: screenWidth }]}
         data={episodes}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
@@ -628,11 +772,13 @@ export default function PlayerScreen() {
         showsVerticalScrollIndicator={false}
         disableIntervalMomentum
         scrollEnabled={!isScrubbing}
+        bounces={false}
+        overScrollMode="never"
         viewabilityConfig={viewabilityConfig.current}
         onViewableItemsChanged={onViewableItemsChanged}
         initialScrollIndex={epNum - 1}
         removeClippedSubviews={Platform.OS !== 'web'}
-        contentContainerStyle={{ flexGrow: 0 }}
+        contentContainerStyle={{ flexGrow: 0, backgroundColor: '#000000' }}
       />
 
       {showEpisodes && (
@@ -687,9 +833,50 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
   },
   itemContainer: {
-    width: '100%',
-    backgroundColor: '#000',
+    backgroundColor: '#000000',
     overflow: 'hidden',
+  },
+  videoPressable: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+  },
+  videoClip: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+  },
+  videoBase: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#000000',
+  },
+  videoBleed: {
+    position: 'absolute',
+    // Overscan past every edge so native video seams never paint into view
+    top: -8,
+    right: -14,
+    bottom: -8,
+    left: -14,
+    backgroundColor: '#000000',
+    transform: [{ scale: 1.04 }],
+  },
+  edgeMaskLeft: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 8,
+    backgroundColor: '#000000',
+    zIndex: 12,
+  },
+  edgeMaskRight: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: 8,
+    backgroundColor: '#000000',
+    zIndex: 12,
   },
   topRow: {
     position: 'absolute',
@@ -824,6 +1011,48 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: 'rgba(255,255,255,0.18)',
+  },
+  lockOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    paddingHorizontal: 28,
+  },
+  lockCard: {
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 24,
+    paddingVertical: 22,
+    borderRadius: 18,
+    backgroundColor: 'rgba(18,18,18,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,184,0,0.28)',
+    maxWidth: 280,
+  },
+  lockTitle: {
+    color: '#fff',
+    fontSize: 17,
+    fontFamily: 'Inter_700Bold',
+  },
+  lockBody: {
+    color: 'rgba(255,255,255,0.65)',
+    fontSize: 13,
+    fontFamily: 'Inter_400Regular',
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  lockBtn: {
+    marginTop: 6,
+    backgroundColor: '#FFB800',
+    paddingHorizontal: 22,
+    paddingVertical: 10,
+    borderRadius: 22,
+  },
+  lockBtnText: {
+    color: '#111',
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
   },
   heartBurst: {
     position: 'absolute',

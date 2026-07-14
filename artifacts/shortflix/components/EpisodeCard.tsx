@@ -1,8 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
 import React from 'react';
-import { Alert, Dimensions, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Dimensions, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
@@ -20,11 +19,8 @@ const cardSize = (Math.min(screenWidth, 500) - 32 - 24) / 4;
 
 export default function EpisodeCard({ episode, onPress, progress = 0 }: EpisodeCardProps) {
   const colors = useColors();
-  const { isDownloaded, canAccessEpisode, requestDownload, user, coins, unlockEpisodeWithCoins } =
-    useApp();
-  const downloaded = isDownloaded(episode.id);
+  const { canAccessEpisode, coins, unlockEpisodeWithCoins } = useApp();
   const locked = !canAccessEpisode(episode.isLocked, episode.id);
-  const vipNeeded = !user?.isPremium && !downloaded;
 
   const handlePress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -40,33 +36,6 @@ export default function EpisodeCard({ episode, onPress, progress = 0 }: EpisodeC
       return;
     }
     onPress(episode);
-  };
-
-  const handleDownload = () => {
-    if (locked) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      router.push('/subscription');
-      return;
-    }
-    const result = requestDownload(episode.id);
-    if (result === 'need_vip') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      router.push('/subscription');
-      return;
-    }
-    if (result === 'wifi_queued') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Alert.alert(
-        'Queued for Wi‑Fi',
-        'Wi‑Fi only downloads is on. Episode is saved in Downloads for this demo.',
-      );
-      return;
-    }
-    Haptics.notificationAsync(
-      result === 'added'
-        ? Haptics.NotificationFeedbackType.Success
-        : Haptics.NotificationFeedbackType.Warning,
-    );
   };
 
   return (
@@ -105,27 +74,6 @@ export default function EpisodeCard({ episode, onPress, progress = 0 }: EpisodeC
           </View>
         )}
       </TouchableOpacity>
-
-      <TouchableOpacity
-        onPress={handleDownload}
-        hitSlop={6}
-        style={[
-          styles.downloadBtn,
-          {
-            backgroundColor: downloaded
-              ? colors.primary + '22'
-              : 'rgba(0,0,0,0.55)',
-          },
-        ]}
-      >
-        <Ionicons
-          name={
-            downloaded ? 'checkmark' : vipNeeded ? 'lock-closed' : 'download-outline'
-          }
-          size={11}
-          color={downloaded ? colors.primary : vipNeeded ? '#FFB800' : '#fff'}
-        />
-      </TouchableOpacity>
     </View>
   );
 }
@@ -162,18 +110,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 0.5,
     borderColor: 'rgba(255,215,0,0.35)',
-  },
-  downloadBtn: {
-    position: 'absolute',
-    left: 6,
-    bottom: 6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.2)',
   },
   progressBar: {
     position: 'absolute',

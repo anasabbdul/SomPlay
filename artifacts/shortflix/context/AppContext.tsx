@@ -265,7 +265,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     setUser(null);
-    await AsyncStorage.removeItem(STORAGE_KEYS.USER);
+    setFavorites([]);
+    setContinueWatching([]);
+    setWatchHistory([]);
+    setDownloaded([]);
+    setFollowedCast([]);
+    setRecentSearches([]);
+    setLikedDramas([]);
+    setCoinUnlocked([]);
+    setCoins(STARTING_COINS);
+    setLastDailyClaim(null);
+    setDailyStreak(0);
+    setLastAdClaimAt(0);
+    setWatchRewardKeys([]);
+    setCoinHistory([]);
+    await AsyncStorage.multiRemove([
+      STORAGE_KEYS.USER,
+      STORAGE_KEYS.FAVORITES,
+      STORAGE_KEYS.CONTINUE_WATCHING,
+      STORAGE_KEYS.WATCH_HISTORY,
+      STORAGE_KEYS.DOWNLOADED,
+      STORAGE_KEYS.FOLLOWED_CAST,
+      STORAGE_KEYS.RECENT_SEARCHES,
+      STORAGE_KEYS.LIKED,
+      STORAGE_KEYS.COINS,
+      STORAGE_KEYS.DAILY_CLAIM,
+      STORAGE_KEYS.COIN_HISTORY,
+      STORAGE_KEYS.COIN_UNLOCKED,
+      STORAGE_KEYS.DAILY_STREAK,
+      STORAGE_KEYS.LAST_AD,
+      STORAGE_KEYS.WATCH_REWARDS,
+    ]);
   }, []);
 
   const toggleFavorite = useCallback((dramaId: string) => {

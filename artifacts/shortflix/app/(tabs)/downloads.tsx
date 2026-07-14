@@ -18,12 +18,14 @@ import { DRAMAS, getEpisodes } from '@/constants/data';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
 import { useI18n } from '@/hooks/useI18n';
+import { useEpisodeUnlock } from '@/utils/unlock';
 
 export default function DownloadsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const { downloaded, toggleDownload, user } = useApp();
+  const { openEpisodeWithUnlock } = useEpisodeUnlock();
   const [refreshing, setRefreshing] = useState(false);
 
   const topPad = Platform.OS === 'web' ? 67 + insets.top : insets.top + 12;
@@ -46,7 +48,7 @@ export default function DownloadsScreen() {
         <Text style={[styles.headerTitle, { color: colors.foreground }]}>{t('downloads')}</Text>
         {downloadedEpisodes.length > 0 && (
           <Text style={[styles.headerSub, { color: colors.mutedForeground }]}>
-            {downloadedEpisodes.length} episodes ready offline
+            {t('downloadsDemoHint').replace('{count}', String(downloadedEpisodes.length))}
           </Text>
         )}
       </View>
@@ -66,8 +68,8 @@ export default function DownloadsScreen() {
             </Text>
           <Text style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
             {user?.isPremium
-              ? 'Tap the download icon on any episode to save it for offline viewing.'
-              : 'VIP members can download episodes. Upgrade to unlock offline viewing.'}
+              ? 'Save episodes here for quick access. Files aren’t stored offline in this demo — playback still uses the app stream.'
+              : 'VIP members can save episodes for quick access. Offline files aren’t included in this demo yet.'}
           </Text>
           <View style={styles.emptyActions}>
             {!user?.isPremium && (
@@ -119,9 +121,7 @@ export default function DownloadsScreen() {
           }
           renderItem={({ item }) => (
             <TouchableOpacity
-              onPress={() =>
-                router.push(`/player/${item.dramaId}?episode=${item.episodeNumber}`)
-              }
+              onPress={() => openEpisodeWithUnlock(item.dramaId, item.episodeNumber)}
               activeOpacity={0.8}
               style={[
                 styles.episodeRow,

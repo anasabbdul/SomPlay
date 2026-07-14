@@ -21,6 +21,7 @@ import type { Drama } from '@/constants/data';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
 import { useI18n } from '@/hooks/useI18n';
+import { useEpisodeUnlock } from '@/utils/unlock';
 
 type FilterKey = 'all' | 'watching' | 'saved';
 
@@ -42,6 +43,7 @@ export default function MyListScreen() {
   const insets = useSafeAreaInsets();
   const { favorites, toggleFavorite, getProgress } = useApp();
   const { t } = useI18n();
+  const { openEpisodeWithUnlock } = useEpisodeUnlock();
   const [filter, setFilter] = useState<FilterKey>('all');
   const [refreshing, setRefreshing] = useState(false);
 
@@ -87,7 +89,7 @@ export default function MyListScreen() {
         activeOpacity={0.88}
         onPress={() => {
           if (progress) {
-            router.push(`/player/${item.id}?episode=${progress.episodeNumber}`);
+            openEpisodeWithUnlock(item.id, progress.episodeNumber);
           } else {
             router.push(`/drama/${item.id}`);
           }

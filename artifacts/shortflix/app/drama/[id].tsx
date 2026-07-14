@@ -23,7 +23,7 @@ import { HorizontalSection } from '@/components/DramaCard';
 import { DRAMAS, getEpisodes } from '@/constants/data';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
-import { promptEpisodeUnlock } from '@/utils/unlock';
+import { promptEpisodeUnlock, useEpisodeUnlock } from '@/utils/unlock';
 
 const HERO_IMAGES: Record<number, ReturnType<typeof require>> = {
   1: require('../../assets/images/hero1.png'),
@@ -60,6 +60,7 @@ export default function DramaDetailScreen() {
   const insets = useSafeAreaInsets();
   const { isFavorite, toggleFavorite, getProgress, canAccessEpisode, coins, unlockEpisodeWithCoins } =
     useApp();
+  const { openEpisodeWithUnlock } = useEpisodeUnlock();
   const [expanded, setExpanded] = useState(false);
   const [showStickyHeader, setShowStickyHeader] = useState(false);
 
@@ -270,11 +271,11 @@ export default function DramaDetailScreen() {
             <TouchableOpacity
               style={styles.resumeBannerBtn}
               activeOpacity={0.85}
-              onPress={() =>
-                router.push(`/player/${drama.id}?episode=${progress.episodeNumber}`)
-              }
+              onPress={() => openEpisodeWithUnlock(drama.id, progress.episodeNumber)}
             >
-              <Text style={styles.resumeBannerBtnText}>Resume</Text>
+              <Text style={styles.resumeBannerBtnText}>
+                Resume EP {progress.episodeNumber}
+              </Text>
             </TouchableOpacity>
           </View>
         )}

@@ -4,7 +4,7 @@ import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
 import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
@@ -17,6 +17,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AppProvider } from '@/context/AppContext';
 import { useRtlSync } from '@/hooks/useRtl';
+import { hasSeenOnboarding } from '@/utils/welcomeOnboarding';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -28,6 +29,19 @@ function RtlBoot({ children }: { children: React.ReactNode }) {
 }
 
 function RootLayoutNav() {
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const seen = await hasSeenOnboarding();
+      if (!cancelled && !seen) {
+        router.replace('/onboarding');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <Stack
       screenOptions={{
@@ -39,10 +53,26 @@ function RootLayoutNav() {
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="drama/[id]" options={{ headerShown: false }} />
-      <Stack.Screen name="player/[id]" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="player/[id]"
+        options={{
+          headerShown: false,
+          animation: 'fade',
+          contentStyle: { backgroundColor: '#000000' },
+          gestureEnabled: true,
+        }}
+      />
       <Stack.Screen
         name="auth"
         options={{ headerShown: false, presentation: 'modal' }}
+      />
+      <Stack.Screen
+        name="onboarding"
+        options={{
+          headerShown: false,
+          animation: 'fade',
+          gestureEnabled: false,
+        }}
       />
       <Stack.Screen
         name="subscription"

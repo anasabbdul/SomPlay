@@ -20,7 +20,9 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useColors } from '@/hooks/useColors';
+import { useI18n } from '@/hooks/useI18n';
 import type { Drama } from '@/constants/data';
+import { useEpisodeUnlock } from '@/utils/unlock';
 
 interface DramaCardProps {
   drama: Drama;
@@ -146,15 +148,17 @@ interface ContinueItem {
 
 export function ContinueWatchingSection({ items }: { items: ContinueItem[] }) {
   const colors = useColors();
+  const { t } = useI18n();
+  const { openEpisodeWithUnlock } = useEpisodeUnlock();
 
   if (items.length === 0) return null;
 
   return (
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Continue Watching</Text>
+        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>{t('continueWatching')}</Text>
         <TouchableOpacity onPress={() => router.push('/(tabs)/mylist')} activeOpacity={0.7}>
-          <Text style={[styles.seeAll, { color: colors.primary }]}>My List</Text>
+          <Text style={[styles.seeAll, { color: colors.primary }]}>{t('myList')}</Text>
         </TouchableOpacity>
       </View>
       <ScrollView
@@ -171,7 +175,7 @@ export function ContinueWatchingSection({ items }: { items: ContinueItem[] }) {
               activeOpacity={0.88}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                router.push(`/player/${drama.id}?episode=${episodeNumber}`);
+                openEpisodeWithUnlock(drama.id, episodeNumber);
               }}
             >
               <View style={styles.cwPoster}>
@@ -324,15 +328,17 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   cwCard: {
-    width: 128,
+    width: 130,
     gap: 6,
   },
   cwPoster: {
-    width: 128,
-    height: 180,
-    borderRadius: 12,
+    width: 130,
+    height: 230,
+    borderRadius: 0,
     overflow: 'hidden',
     backgroundColor: '#111',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   cwPlay: {
     position: 'absolute',
@@ -353,14 +359,14 @@ const styles = StyleSheet.create({
     right: 8,
     bottom: 8,
     height: 3,
-    borderRadius: 2,
+    borderRadius: 0,
     backgroundColor: 'rgba(255,255,255,0.25)',
     overflow: 'hidden',
   },
   cwFill: {
     height: '100%',
     backgroundColor: '#FF2A6D',
-    borderRadius: 2,
+    borderRadius: 0,
   },
   cwTitle: {
     color: '#fff',

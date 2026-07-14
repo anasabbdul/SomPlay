@@ -6,6 +6,7 @@ import {
   type UnlockResult,
   useApp,
 } from '@/context/AppContext';
+import { getEpisodes } from '@/constants/data';
 
 /** Offer VIP subscribe or coin unlock for a locked episode. */
 export function promptEpisodeUnlock(opts: {
@@ -60,7 +61,45 @@ export function promptEpisodeUnlock(opts: {
   );
 }
 
+/** Gate navigation into the player for any episode. */
+export function openEpisodeWithUnlock(opts: {
+  dramaId: string;
+  episodeNumber: number;
+  canAccessEpisode: (isLocked: boolean, episodeId?: string) => boolean;
+  unlockEpisodeWithCoins: (episodeId: string, isLocked: boolean) => UnlockResult;
+  coins: number;
+}) {
+  const { dramaId, episodeNumber, canAccessEpisode, unlockEpisodeWithCoins, coins } = opts;
+  const episode = getEpisodes(dramaId).find((e) => e.episodeNumber === episodeNumber);
+  if (!episode) {
+    router.push(`/player/${dramaId}?episode=${episodeNumber}`);
+    return;
+  }
+  const locked = !canAccessEpisode(episode.isLocked, episode.id);
+  promptEpisodeUnlock({
+    episodeId: episode.id,
+    isLocked: locked,
+    title: `EP ${episode.episodeNumber} locked`,
+    unlockEpisodeWithCoins,
+    coins,
+    onUnlocked: () => router.push(`/player/${dramaId}?episode=${episodeNumber}`),
+  });
+}
+
 export function useEpisodeUnlock() {
   const { unlockEpisodeWithCoins, coins, canAccessEpisode } = useApp();
-  return { unlockEpisodeWithCoins, coins, canAccessEpisode, promptEpisodeUnlock };
+  return {
+    unlockEpisodeWithCoins,
+    coins,
+    canAccessEpisode,
+    promptEpisodeUnlock,
+    openEpisodeWithUnlock: (dramaId: string, episodeNumber: number) =>
+      openEpisodeWithUnlock({
+        dramaId,
+        episodeNumber,
+        canAccessEpisode,
+        unlockEpisodeWithCoins,
+        coins,
+      }),
+  };
 }

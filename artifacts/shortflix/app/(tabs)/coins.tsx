@@ -28,6 +28,7 @@ import {
 } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
 import { useI18n } from '@/hooks/useI18n';
+import { useEpisodeUnlock } from '@/utils/unlock';
 
 function formatTime(at: number) {
   const d = new Date(at);
@@ -43,6 +44,7 @@ export default function CoinsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
+  const { openEpisodeWithUnlock } = useEpisodeUnlock();
   const {
     coins,
     coinHistory,
@@ -145,7 +147,7 @@ export default function CoinsScreen() {
 
   const handleTryUnlock = () => {
     if (!sampleLocked) return;
-    router.push(`/player/${sampleLocked.dramaId}?episode=${sampleLocked.episodeNumber}`);
+    openEpisodeWithUnlock(sampleLocked.dramaId, sampleLocked.episodeNumber);
   };
 
   return (
@@ -397,7 +399,7 @@ export default function CoinsScreen() {
                       style={styles.unlockedRow}
                       activeOpacity={0.85}
                       onPress={() =>
-                        router.push(`/player/${ep.dramaId}?episode=${ep.episodeNumber}`)
+                        openEpisodeWithUnlock(ep.dramaId, ep.episodeNumber)
                       }
                     >
                       <View style={styles.unlockedLeft}>

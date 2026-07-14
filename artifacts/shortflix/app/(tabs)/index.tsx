@@ -21,7 +21,7 @@ import { HomeSkeleton } from '@/components/Skeleton';
 import { DRAMAS, HOME_SECTIONS, CATEGORIES } from '@/constants/data';
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
-import { OnboardingModal, useWelcomeOnboarding } from '@/components/OnboardingModal';
+import { useI18n } from '@/hooks/useI18n';
 
 function shuffle<T>(items: T[], seed: number): T[] {
   const next = [...items];
@@ -42,6 +42,7 @@ interface TopNavBarProps {
 function TopNavBar({ selectedCategory, onSelectCategory }: TopNavBarProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const topPad = Platform.OS === 'web' ? 67 + insets.top : insets.top;
 
   return (
@@ -59,7 +60,7 @@ function TopNavBar({ selectedCategory, onSelectCategory }: TopNavBarProps) {
             style={[styles.premiumBtn, { backgroundColor: '#FFB800' + '18', borderColor: '#FFB800' + '55' }]}
           >
             <MaterialCommunityIcons name="crown" size={13} color="#FFB800" />
-            <Text style={styles.premiumBtnText}>Premium</Text>
+            <Text style={styles.premiumBtnText}>{t('premium')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             hitSlop={10}
@@ -77,7 +78,7 @@ function TopNavBar({ selectedCategory, onSelectCategory }: TopNavBarProps) {
       >
         <Feather name="search" size={16} color={colors.mutedForeground} />
         <Text style={[styles.searchPlaceholder, { color: colors.mutedForeground }]}>
-          Search dramas, genres, cast…
+          {t('searchPlaceholder')}
         </Text>
         <TouchableOpacity
           hitSlop={8}
@@ -140,7 +141,6 @@ export default function HomeScreen() {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [feedSeed, setFeedSeed] = useState(1);
   const [bootstrapping, setBootstrapping] = useState(true);
-  const welcome = useWelcomeOnboarding();
   // RTL is synced at app root; keep home lean
 
   useEffect(() => {
@@ -200,7 +200,6 @@ export default function HomeScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <OnboardingModal visible={welcome.visible} onDone={welcome.dismiss} />
       <TopNavBar selectedCategory={selectedCategory} onSelectCategory={setSelectedCategory} />
       {isLoading || bootstrapping ? (
         <HomeSkeleton />

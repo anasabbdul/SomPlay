@@ -32,6 +32,7 @@ import SeekableProgressBar from '@/components/SeekableProgressBar';
 import VideoErrorOverlay from '@/components/VideoErrorOverlay';
 import { usePlaybackPrefs } from '@/hooks/usePlaybackPrefs';
 import { shareDrama } from '@/utils/share';
+import { useEpisodeUnlock } from '@/utils/unlock';
 
 interface ReelItemProps {
   data: ReelData;
@@ -70,6 +71,7 @@ export default function ReelItem({
 
   const liked = isDramaLiked(drama.id);
   const prefs = usePlaybackPrefs(drama.id);
+  const { openEpisodeWithUnlock } = useEpisodeUnlock();
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(prefs.startMuted);
   const [likesCount, setLikesCount] = useState(initialLikes + (liked ? 1 : 0));
@@ -169,7 +171,26 @@ export default function ReelItem({
     if (prefs.wifiOnlyStream && isActive && !wifiPrompted.current) {
       wifiPrompted.current = true;
       setWifiBlocked(true);
-      player.pause();
+      setIsPlaying(false);
+      try {
+        player.pause();
+      } catch {
+        /* recycled */
+      }
+      Alert.alert(
+        'Wi‑Fi only is on',
+        'Cellular streaming is off in Settings. This demo uses a local clip — continue watching, or enable cellular streaming.',
+        [
+          { text: 'Keep paused', style: 'cancel' },
+          {
+            text: 'Continue anyway',
+            onPress: () => {
+              setWifiBlocked(false);
+              setIsPlaying(true);
+            },
+          },
+        ],
+      );
     }
   }, [prefs.wifiOnlyStream, isActive, player]);
 
@@ -263,8 +284,8 @@ export default function ReelItem({
     player.pause();
     const resume = getProgress(drama.id);
     const episode = resume?.episodeNumber ?? 1;
-    router.push(`/player/${drama.id}?episode=${episode}`);
-  }, [drama.id, getProgress, player]);
+    openEpisodeWithUnlock(drama.id, episode);
+  }, [drama.id, getProgress, player, openEpisodeWithUnlock]);
 
   const openFilmDetails = useCallback(() => {
     player.pause();

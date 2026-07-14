@@ -1,8 +1,8 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { LinearGradient } from 'expo-linear-gradient';
 import React, { useState } from 'react';
 import {
   Platform,
@@ -12,16 +12,17 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useApp } from '@/context/AppContext';
-import { useColors } from '@/hooks/useColors';
 
 interface Plan {
   id: string;
   label: string;
   price: string;
   period: string;
+  perMonth?: string;
   badge?: string;
   saving?: string;
 }
@@ -38,6 +39,7 @@ const PLANS: Plan[] = [
     label: 'Yearly',
     price: '$79.99',
     period: 'per year',
+    perMonth: '$6.67/mo',
     badge: 'Best Value',
     saving: 'Save 33%',
   },
@@ -51,16 +53,13 @@ const PLANS: Plan[] = [
 ];
 
 const FEATURES = [
-  { icon: 'infinity', label: 'Unlimited episodes, no ads' },
-  { icon: 'download', label: 'Download for offline viewing' },
-  { icon: 'star', label: 'Exclusive premium content' },
-  { icon: 'clock-fast', label: 'Early access to new releases' },
-  { icon: 'high-definition', label: 'Up to 1080p streaming quality' },
-  { icon: 'devices', label: 'Watch on any device' },
+  { icon: 'infinity' as const, label: 'Unlimited episodes' },
+  { icon: 'download' as const, label: 'Offline downloads' },
+  { icon: 'high-definition' as const, label: '1080p streaming' },
+  { icon: 'clock-fast' as const, label: 'Early access' },
 ];
 
 export default function SubscriptionScreen() {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
   const { user, login } = useApp();
   const [selectedPlan, setSelectedPlan] = useState('yearly');
@@ -74,7 +73,6 @@ export default function SubscriptionScreen() {
       await login({ ...user, isPremium: true });
       return;
     }
-    // Guests still unlock VIP so locked episodes actually open after subscribe.
     await login({
       id: 'guest-vip',
       name: 'VIP Guest',
@@ -103,44 +101,72 @@ export default function SubscriptionScreen() {
   const plan = PLANS.find((p) => p.id === selectedPlan)!;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={styles.container}>
       <StatusBar style="light" />
+
+      <LinearGradient
+        colors={['#2A1C00', '#120D00', '#000000']}
+        locations={[0, 0.38, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={styles.glowOrb} pointerEvents="none" />
+
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scroll, { paddingTop: topPad, paddingBottom: bottomPad + 100 }]}
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: topPad, paddingBottom: bottomPad + 140 },
+        ]}
       >
-        <TouchableOpacity onPress={() => router.back()} style={styles.closeBtn} hitSlop={12}>
-          <Feather name="x" size={22} color={colors.mutedForeground} />
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={styles.closeBtn}
+          hitSlop={12}
+        >
+          <Feather name="x" size={20} color="rgba(255,255,255,0.55)" />
         </TouchableOpacity>
 
-        <LinearGradient
-          colors={[colors.primary + '22', 'transparent']}
-          style={styles.headerGradient}
-        />
-        <View style={styles.heroSection}>
-          <View style={[styles.crownCircle, { backgroundColor: '#FFB800' + '22' }]}>
-            <MaterialCommunityIcons name="crown" size={36} color="#FFB800" />
-          </View>
-          <Text style={[styles.headline, { color: colors.foreground }]}>SomPlay Premium</Text>
-          <Text style={[styles.subline, { color: colors.mutedForeground }]}>
-            Unlock unlimited short dramas
-          </Text>
-        </View>
-
-        <View style={styles.featuresList}>
-          {FEATURES.map((f) => (
-            <View key={f.label} style={styles.featureRow}>
-              <View style={[styles.featureIcon, { backgroundColor: colors.primary + '22' }]}>
-                <MaterialCommunityIcons name={f.icon as any} size={16} color={colors.primary} />
+        <Animated.View entering={FadeIn.duration(500)} style={styles.heroSection}>
+          <View style={styles.crownWrap}>
+            <LinearGradient
+              colors={['rgba(255,184,0,0.28)', 'rgba(255,184,0,0.06)']}
+              style={styles.crownRing}
+            >
+              <View style={styles.crownInner}>
+                <MaterialCommunityIcons name="crown" size={34} color="#FFB800" />
               </View>
-              <Text style={[styles.featureText, { color: colors.foreground }]}>{f.label}</Text>
+            </LinearGradient>
+          </View>
+
+          <Text style={styles.brand}>SomPlay</Text>
+          <Text style={styles.headline}>Premium</Text>
+          <Text style={styles.subline}>
+            Unlock every episode — binge without limits
+          </Text>
+        </Animated.View>
+
+        <Animated.View
+          entering={FadeInDown.delay(80).duration(450)}
+          style={styles.featuresGrid}
+        >
+          {FEATURES.map((f) => (
+            <View key={f.label} style={styles.featureChip}>
+              <MaterialCommunityIcons name={f.icon} size={16} color="#FFB800" />
+              <Text style={styles.featureText}>{f.label}</Text>
             </View>
           ))}
-        </View>
+        </Animated.View>
 
-        <View style={styles.plansContainer}>
+        <Animated.View
+          entering={FadeInDown.delay(140).duration(450)}
+          style={styles.plansContainer}
+        >
+          <Text style={styles.sectionLabel}>Choose your plan</Text>
+
           {PLANS.map((p) => {
             const isSelected = selectedPlan === p.id;
+            const isYearly = p.id === 'yearly';
+
             return (
               <TouchableOpacity
                 key={p.id}
@@ -148,65 +174,119 @@ export default function SubscriptionScreen() {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                   setSelectedPlan(p.id);
                 }}
-                activeOpacity={0.85}
+                activeOpacity={0.9}
                 style={[
                   styles.planCard,
-                  {
-                    backgroundColor: isSelected ? colors.primary + '15' : colors.card,
-                    borderColor: isSelected ? colors.primary : colors.border,
-                    borderWidth: isSelected ? 1.5 : StyleSheet.hairlineWidth,
-                  },
+                  isSelected && styles.planCardSelected,
+                  isYearly && !isSelected && styles.planCardYearlyIdle,
                 ]}
               >
+                {isSelected && (
+                  <LinearGradient
+                    colors={['rgba(255,184,0,0.14)', 'rgba(255,184,0,0.03)']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                )}
+
                 {p.badge && (
-                  <View style={[styles.planBadge, { backgroundColor: isSelected ? colors.primary : '#FFB800' }]}>
-                    <Text style={styles.planBadgeText}>{p.badge}</Text>
+                  <View
+                    style={[
+                      styles.planBadge,
+                      isSelected ? styles.planBadgeActive : styles.planBadgeIdle,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.planBadgeText,
+                        !isSelected && styles.planBadgeTextIdle,
+                      ]}
+                    >
+                      {p.badge}
+                    </Text>
                   </View>
                 )}
+
                 <View style={styles.planContent}>
                   <View style={styles.planLeft}>
-                    <View style={[styles.radio, { borderColor: isSelected ? colors.primary : colors.border }]}>
-                      {isSelected && <View style={[styles.radioFill, { backgroundColor: colors.primary }]} />}
+                    <View
+                      style={[
+                        styles.radio,
+                        isSelected && styles.radioSelected,
+                      ]}
+                    >
+                      {isSelected && <View style={styles.radioFill} />}
                     </View>
-                    <View>
-                      <Text style={[styles.planLabel, { color: colors.foreground }]}>{p.label}</Text>
-                      {p.saving && (
-                        <Text style={[styles.planSaving, { color: colors.primary }]}>{p.saving}</Text>
+                    <View style={styles.planMeta}>
+                      <Text style={styles.planLabel}>{p.label}</Text>
+                      {p.saving ? (
+                        <Text style={styles.planSaving}>{p.saving}</Text>
+                      ) : p.perMonth ? (
+                        <Text style={styles.planHint}>{p.perMonth}</Text>
+                      ) : (
+                        <Text style={styles.planHint}>{p.period}</Text>
                       )}
                     </View>
                   </View>
+
                   <View style={styles.planRight}>
-                    <Text style={[styles.planPrice, { color: isSelected ? colors.primary : colors.foreground }]}>
+                    <Text
+                      style={[
+                        styles.planPrice,
+                        isSelected && styles.planPriceSelected,
+                      ]}
+                    >
                       {p.price}
                     </Text>
-                    <Text style={[styles.planPeriod, { color: colors.mutedForeground }]}>{p.period}</Text>
+                    {p.perMonth && p.saving ? (
+                      <Text style={styles.planPeriod}>{p.perMonth}</Text>
+                    ) : (
+                      <Text style={styles.planPeriod}>{p.period}</Text>
+                    )}
                   </View>
                 </View>
               </TouchableOpacity>
             );
           })}
-        </View>
+        </Animated.View>
 
-        <Text style={[styles.trialNote, { color: colors.mutedForeground }]}>
-          Cancel anytime. No hidden fees.
-        </Text>
+        <Text style={styles.trialNote}>Cancel anytime · No hidden fees</Text>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: bottomPad + 16, backgroundColor: colors.background, borderTopColor: colors.border }]}>
+      <View style={[styles.footer, { paddingBottom: bottomPad + 14 }]}>
+        <LinearGradient
+          colors={['transparent', 'rgba(0,0,0,0.92)', '#000000']}
+          style={styles.footerFade}
+          pointerEvents="none"
+        />
+
         <TouchableOpacity
           onPress={handleSubscribe}
-          style={[styles.subscribeBtn, { backgroundColor: colors.primary, opacity: loading ? 0.7 : 1 }]}
           disabled={loading}
-          activeOpacity={0.85}
+          activeOpacity={0.88}
+          style={[styles.subscribeBtnWrap, { opacity: loading ? 0.72 : 1 }]}
         >
-          <Text style={styles.subscribeBtnText}>
-            {loading ? 'Processing...' : `Subscribe — ${plan.price} ${plan.period}`}
-          </Text>
+          <LinearGradient
+            colors={['#FFD56A', '#FFB800', '#E09600']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.subscribeBtn}
+          >
+            <Text style={styles.subscribeBtnText}>
+              {loading
+                ? 'Unlocking…'
+                : `Unlock Premium · ${plan.price}`}
+            </Text>
+          </LinearGradient>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.restoreBtn} onPress={handleRestore} activeOpacity={0.8}>
-          <Text style={[styles.restoreBtnText, { color: colors.mutedForeground }]}>
-            Restore Purchase
-          </Text>
+
+        <TouchableOpacity
+          style={styles.restoreBtn}
+          onPress={handleRestore}
+          activeOpacity={0.75}
+        >
+          <Text style={styles.restoreBtnText}>Restore purchase</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -214,159 +294,262 @@ export default function SubscriptionScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
+  container: {
+    flex: 1,
+    backgroundColor: '#000',
+  },
+  glowOrb: {
+    position: 'absolute',
+    top: -40,
+    alignSelf: 'center',
+    left: '18%',
+    right: '18%',
+    height: 220,
+    borderRadius: 220,
+    backgroundColor: 'rgba(255,184,0,0.08)',
+  },
   scroll: {
-    paddingHorizontal: 20,
-    gap: 20,
+    paddingHorizontal: 22,
+    gap: 22,
   },
   closeBtn: {
     alignSelf: 'flex-end',
-    padding: 4,
-    zIndex: 1,
-  },
-  headerGradient: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 220,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
   },
   heroSection: {
     alignItems: 'center',
-    gap: 10,
-    marginTop: -8,
+    gap: 6,
+    marginTop: 4,
   },
-  crownCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+  crownWrap: {
+    marginBottom: 10,
+  },
+  crownRing: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,184,0,0.35)',
+  },
+  crownInner: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,184,0,0.2)',
+  },
+  brand: {
+    color: 'rgba(255,255,255,0.55)',
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
+    letterSpacing: 3.2,
+    textTransform: 'uppercase',
   },
   headline: {
-    fontSize: 26,
+    color: '#FFF8E7',
+    fontSize: 36,
     fontFamily: 'Inter_700Bold',
-    letterSpacing: -0.5,
+    letterSpacing: -0.8,
+    lineHeight: 40,
   },
   subline: {
-    fontSize: 15,
-    fontFamily: 'Inter_400Regular',
-  },
-  featuresList: {
-    gap: 10,
-  },
-  featureRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  featureIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  featureText: {
+    color: 'rgba(255,255,255,0.5)',
     fontSize: 14,
     fontFamily: 'Inter_400Regular',
+    textAlign: 'center',
+    marginTop: 4,
+    maxWidth: 260,
+    lineHeight: 20,
+  },
+  featuresGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  featureChip: {
+    width: '48.5%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,184,0,0.12)',
+  },
+  featureText: {
+    color: 'rgba(255,255,255,0.82)',
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
     flex: 1,
   },
   plansContainer: {
     gap: 10,
   },
+  sectionLabel: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    marginBottom: 2,
+  },
   planCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     overflow: 'hidden',
+    backgroundColor: 'rgba(255,255,255,0.035)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  planCardSelected: {
+    borderColor: 'rgba(255,184,0,0.55)',
+  },
+  planCardYearlyIdle: {
+    borderColor: 'rgba(255,184,0,0.22)',
   },
   planBadge: {
     alignSelf: 'flex-start',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 0,
-    borderBottomRightRadius: 10,
+  },
+  planBadgeActive: {
+    backgroundColor: '#FFB800',
+  },
+  planBadgeIdle: {
+    backgroundColor: 'rgba(255,184,0,0.2)',
   },
   planBadgeText: {
-    color: '#fff',
-    fontSize: 11,
+    color: '#1A1200',
+    fontSize: 10,
     fontFamily: 'Inter_700Bold',
-    letterSpacing: 0.3,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  planBadgeTextIdle: {
+    color: '#FFB800',
   },
   planContent: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
   },
   planLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    flex: 1,
   },
   radio: {
     width: 20,
     height: 20,
     borderRadius: 10,
-    borderWidth: 2,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.25)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  radioSelected: {
+    borderColor: '#FFB800',
   },
   radioFill: {
     width: 10,
     height: 10,
     borderRadius: 5,
+    backgroundColor: '#FFB800',
+  },
+  planMeta: {
+    gap: 2,
+    flexShrink: 1,
   },
   planLabel: {
+    color: '#fff',
     fontSize: 16,
     fontFamily: 'Inter_600SemiBold',
   },
   planSaving: {
+    color: '#FFB800',
     fontSize: 12,
     fontFamily: 'Inter_500Medium',
-    marginTop: 1,
+  },
+  planHint: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
   },
   planRight: {
     alignItems: 'flex-end',
+    marginLeft: 12,
   },
   planPrice: {
+    color: 'rgba(255,255,255,0.92)',
     fontSize: 18,
     fontFamily: 'Inter_700Bold',
   },
+  planPriceSelected: {
+    color: '#FFB800',
+  },
   planPeriod: {
+    color: 'rgba(255,255,255,0.4)',
     fontSize: 11,
     fontFamily: 'Inter_400Regular',
-    marginTop: 1,
+    marginTop: 2,
   },
   trialNote: {
+    color: 'rgba(255,255,255,0.32)',
     fontSize: 12,
     fontFamily: 'Inter_400Regular',
     textAlign: 'center',
+    letterSpacing: 0.2,
   },
   footer: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 22,
+    paddingTop: 28,
     gap: 10,
   },
+  footerFade: {
+    ...StyleSheet.absoluteFillObject,
+    top: -40,
+  },
+  subscribeBtnWrap: {
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
   subscribeBtn: {
-    paddingVertical: 16,
-    borderRadius: 14,
+    paddingVertical: 17,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   subscribeBtnText: {
-    color: '#fff',
+    color: '#1A1200',
     fontSize: 16,
-    fontFamily: 'Inter_600SemiBold',
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: 0.2,
   },
   restoreBtn: {
     alignItems: 'center',
-    paddingBottom: 4,
+    paddingBottom: 2,
+    paddingTop: 2,
   },
   restoreBtnText: {
+    color: 'rgba(255,255,255,0.4)',
     fontSize: 13,
     fontFamily: 'Inter_400Regular',
   },
